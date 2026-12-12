@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const {extract} = require('../intent_replay/static/trace-recording.js');
+const {extract,response:live} = require('../intent_replay/static/trace-recording.js');
 const parser = require('../intent_replay/static/trace-parser.js');
 const {run,plan} = require('../intent_replay/static/trace-checks.js');
 const asset = name => fs.readFileSync(path.join(__dirname,'../intent_replay/static',name),'utf8');
@@ -17,6 +17,61 @@ const call = {type:'function_call',name:'read_ticket',call_id:'first',arguments:
 const output = {type:'function_call_output',call_id:'first',output:'{"open":true}'};
 const history = [call,output];
 const one = request(json(history));
+
+function session() {
+  const sessionID='ses_test';
+  function row(id,role,finish,parts) {
+    const info={sessionID,id,role,time:{created:id==='answer'?31:1}};
+    if (role==='assistant') Object.assign(info,{parentID:'question',time:{...info.time,completed:id==='answer'?32:30},finish});
+    return {info,parts:parts.map((p,i)=>({id:id+i,sessionID,messageID:id,...p}))};
+  }
+  return [row('question','user',null,[{type:'text',text:marker}]),
+    row('action','assistant','tool-calls',[{type:'step-start'},{type:'reasoning',text:marker},
+      {type:'tool',callID:'call_read',tool:'read',
+        state:{input:{filePath:'ticket.txt'},status:'completed',output:'<content>\n1: Test\n</content>',
+          metadata:{preview:marker,truncated:false},time:{start:10,end:20}}},
+      {type:'step-finish',reason:'tool-calls'}]),
+    row('answer','assistant','stop',[{type:'text',text:marker}])];
+}
+
+test('OpenCode response and HAR retain call identity, typed input, raw output and source label only',()=>{
+  const rows=session(), raw=json(rows), item=live(raw,2);
+  assert.deepEqual(extract(har([request(raw),response(raw)])),[item]);
+  assert.equal(item.format,'OpenCode (extracted)');
+  assert(!json(item).includes(marker));
+  const parsed=parser.parse(item.text);
+  assert.equal(parsed.format,item.format);
+  assert.deepEqual(parsed.calls,[{id:'call_read',name:'read',args:{filePath:'ticket.txt'},index:1,
+    result:rows[1].parts[2].state.output,resultIndex:2,complete:true}]);
+});
+
+test('OpenCode skips whole sessions with incomplete, ambiguous, failed, or unlinked evidence',()=>{
+  for (const mutate of [
+    rows=>rows.pop(),rows=>rows.shift(),rows=>rows[2].info.error={name:'failed'},
+    rows=>rows[1].info.parentID='other',rows=>rows[1].info.sessionID='other',
+    rows=>rows[2].parts[0].messageID='other',rows=>rows[0].parts[0].type='tool',
+    rows=>rows[1].parts[0].type='unknown',rows=>delete rows[1].info.time.completed,
+    rows=>rows[1].parts[3].reason='error',rows=>rows[1].info.time.created=11,
+    rows=>rows[2].info.time.created=2,
+    rows=>rows.push({info:{...rows[0].info,id:'again',time:{created:33}},
+      parts:[{...rows[0].parts[0],id:'again0',messageID:'again'}]},
+      {info:{...rows[2].info,id:'reply',parentID:'again',time:{created:34,completed:35}},
+        parts:[{...rows[2].parts[0],id:'reply0',messageID:'reply'}]}),
+    (rows,p)=>p.state.status='running',(rows,p)=>p.state.status='error',
+    (rows,p)=>p.state.metadata.truncated=true,(rows,p)=>p.state.time.compacted=100,
+    (rows,p)=>p.state.time.end=5,(rows,p)=>p.state.output=' ',(rows,p)=>p.state.output='null',
+    (rows,p)=>p.state.input=[],(rows,p)=>delete p.callID,
+    (rows,p)=>rows[1].parts.push({...p,id:'again',callID:'other'}),
+    (rows,p)=>rows[1].parts.push({...p,id:'again',state:{...p.state,time:{start:21,end:23}}}),
+  ]) {
+    const rows=session();
+    mutate(rows,rows[1].parts[2]);
+    assert.equal(live(json(rows),1),undefined,String(mutate));
+  }
+  const raw=json(session());
+  assert(!live(raw.replace('"filePath"', '"filePath":"secret","filePath"'),1));
+  assert(!live(raw.replace('"filePath"', '"number":9007199254740993,"filePath"'),1));
+});
 
 test('request, response and repeated snapshots are independent and omit private context',()=>{
   const input = [{role:'user',content:marker},{type:'reasoning',encrypted_content:marker},

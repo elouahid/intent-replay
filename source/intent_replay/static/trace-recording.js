@@ -20,12 +20,81 @@ globalThis.TraceRecording = (() => {
     return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   }
 
+  // OpenCode Web returns a session as [{info, parts}, ...]. Accept only a
+  // finished, sequential conversation. Never turn overlapping tools into an
+  // apparent serial pass, or omit a failed/unknown part from a successful run.
+  function openCode(rows, entry) {
+    const session = rows[0].info.sessionID;
+    const ids = new Set(), input = [];
+    const record = value => value && typeof value === 'object' && !Array.isArray(value);
+    function unique(id) {
+      if (typeof id !== 'string' || !id.trim() || ids.has(id)) return false;
+      ids.add(id);
+      return true;
+    }
+    if (typeof session !== 'string' || !session.trim() || rows.length > 5000) return;
+    let parent, finished = true, previousEnd = -1, previousMessage = -1;
+    for (const row of rows) {
+      if (!record(row) || Object.keys(row).some(k=>k!=='info' && k!=='parts')) return;
+      const {info,parts} = row;
+      if (!record(info) || info.sessionID !== session || !unique(info.id) || info.error ||
+          !Array.isArray(parts) || !parts.length || !Number.isSafeInteger(info.time?.created) ||
+          info.time.created < previousMessage) return;
+      const user = info.role === 'user';
+      if (user) {
+        // A follow-up in the baseline chat would still use call #1 from the
+        // old task. Require a new conversation for every independent test.
+        if (parent) return;
+        parent = info.id;
+        previousMessage = info.time.created;
+        finished = false;
+      } else {
+        if (finished || info.role !== 'assistant' || info.parentID !== parent ||
+            !Number.isSafeInteger(info.time.completed) || info.time.completed < info.time.created ||
+            !['stop','tool-calls'].includes(info.finish)) return;
+        previousMessage = info.time.completed;
+        finished = info.finish === 'stop';
+      }
+      const before = input.length;
+      for (const part of parts) {
+        if (!record(part) || !unique(part.id) || part.sessionID !== session || part.messageID !== info.id) return;
+        if (part.type === 'text') continue;
+        if (user) return;
+        if (part.type === 'step-finish' && part.reason !== info.finish) return;
+        if (['step-start','step-finish','reasoning'].includes(part.type)) continue;
+        const state = part.state;
+        if (part.type !== 'tool' || state?.status !== 'completed' || state.error != null ||
+            !record(state.input) || typeof state.output !== 'string' || !state.output.trim() ||
+            state.metadata?.truncated || state.attachments?.length || state.time?.compacted != null) return;
+        const {start,end} = state.time || {};
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+            start < info.time.created || start <= previousEnd || end < start || end > info.time.completed) return;
+        previousEnd = end;
+        input.push({type:'function_call',call_id:part.callID,name:part.tool,arguments:JSON.stringify(state.input)},
+          {type:'function_call_output',call_id:part.callID,output:state.output});
+      }
+      if (!user && (info.finish === 'tool-calls') !== (input.length > before)) return;
+    }
+    if (!finished || !input.length) return;
+    const text = JSON.stringify({intent_replay_source:'opencode-session-v1',input});
+    const {format,calls} = parser.parse(text);
+    if (calls.some(c=>!c.complete)) return;
+    return {entry,side:'response',format,calls:calls.length,missing:0,text};
+  }
+
   // Validate the original body before projecting it. JSON reserialization first
   // could hide duplicate fields, unsafe numbers or conflicting calls. Preserve
   // output strings verbatim (including JSON-in-a-string) and parallel call groups.
-  function snapshot(body, entry, side) {
+  function snapshot(body, entry, side, diagnostic) {
     const raw = bodyText(body);
     if (!raw || raw.length > 2 * MiB || !/^\s*(?:\[|\{)/.test(raw)) return;
+    if (side === 'response' && /^\s*\[/.test(raw) && raw.includes('"parts"')) {
+      const rows = parser.json(raw);
+      if (rows[0]?.info?.sessionID && Array.isArray(rows[0].parts)) {
+        if (diagnostic) diagnostic.session = true;
+        return openCode(rows,entry);
+      }
+    }
     const {format,calls} = parser.parse(raw);
     const data = JSON.parse(raw);
     const events = Array.isArray(data) ? data : data.messages ?? data.input;
@@ -82,8 +151,8 @@ globalThis.TraceRecording = (() => {
   }
 
   // Browser recorder receives a single selected-origin JSON response.
-  function response(text, entry) {
-    try { return snapshot({text},entry,'response'); }
+  function response(text, entry, diagnostic) {
+    try { return snapshot({text},entry,'response',diagnostic); }
     catch { return undefined; }
   }
   return Object.freeze({extract,response});

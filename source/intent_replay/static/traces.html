@@ -37,13 +37,13 @@
   </div>
   <section id="watch" class="card" aria-labelledby="watch-title" hidden>
     <h2 id="watch-title">Record a test session</h2>
-    <p>Open your test app in an isolated browser. We check JSON responses from the selected origin in that tab only. Other tabs stay private.</p>
+    <p>Run one task in the new window. When the reply finishes, reopen the conversation or refresh the tab once if safe. Switch back here to select the recorded tools.</p>
     <label for="watch-url">Test app URL</label>
     <div class="row">
       <input id="watch-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://staging.example.com/chat" aria-describedby="watch-note">
       <button id="watch-start" class="primary">Start recording</button>
     </div>
-    <p class="note" id="watch-note">Use an authorized app and test data only. Keep secrets out of the URL. Downloads are disabled in the test window. Save selected evidence from this reviewer.</p>
+    <p class="note" id="watch-note">Use authorized test data and keep secrets out of the URL. Only same-origin JSON in the isolated tab is inspected. App downloads are disabled. Save selected evidence here.</p>
     <p id="watch-error" role="alert" hidden></p>
   </section>
   <section id="intake" class="card" aria-labelledby="upload-title">
@@ -173,7 +173,18 @@ save_trace(result, "baseline.json")</pre>
 <dialog id="watch-box" aria-labelledby="watch-state">
   <h2 id="watch-state">Opening test app…</h2>
   <p id="watch-status" role="status"></p>
+  <p id="watch-counts" class="note" hidden></p>
+  <div id="watch-login" hidden>
+    <strong id="watch-origin"></strong>
+    <p>Confirm the server above. Use a dedicated test account only. Credentials are limited to this origin and this recording window.</p>
+    <label for="watch-user">Test username</label>
+    <input id="watch-user" autocomplete="off" spellcheck="false" required>
+    <label for="watch-password">Test password</label>
+    <input id="watch-password" type="password" autocomplete="off" required>
+  </div>
   <div class="row">
+    <button id="watch-signin" class="primary" hidden>Sign in &amp; record</button>
+    <button id="watch-focus">Return to test app</button>
     <button id="watch-stop" class="primary">Stop recording</button>
     <button id="watch-cancel">Cancel</button>
   </div>

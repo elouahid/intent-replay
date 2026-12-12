@@ -54,6 +54,16 @@ header .row{min-height:68px;gap:16px;padding:10px 0}
 #watch label{display:block;font-weight:600;margin:16px 0 6px}
 #watch-url{flex:1 1 260px}
 #watch-error{color:var(--red)}
+#watch-box{width:min(610px,94vw)}
+#watch-login{margin:14px 0 20px}
+#watch-origin{display:block;padding:10px 12px;background:#f4f7f4;border-radius:8px;overflow-wrap:anywhere}
+#watch-counts{background:#f4f7f4;border-radius:8px;padding:10px 12px;font-variant-numeric:tabular-nums}
+#watch-box.ready #watch-counts{background:var(--pale);color:var(--green)}
+#watch-snapshots button[data-rank="0"]{border-color:#89b49e}
+#watch-snapshots button[data-rank="1"]{border-color:#dbba7b;color:var(--gold)}
+#workspace .literal{padding:6px 0;border:none;margin:0;background:transparent}
+#workspace .literal summary{font-size:.8rem;color:var(--muted)}
+#workspace .value:has(+.literal){max-height:14em}
 #watch-state.active::before{content:'';display:inline-block;width:10px;height:10px;background:var(--red);border-radius:50%;margin-right:9px}
 #watch-snapshots{max-height:36vh;overflow:auto}
 #watch-snapshots button{display:block;overflow-wrap:anywhere}

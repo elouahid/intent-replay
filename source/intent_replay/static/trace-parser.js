@@ -189,6 +189,10 @@
       }
     }
     if (!calls.length) fail('No function calls found. Include the assistant calls and their matching tool outputs.');
+    // This marker describes a tool-only projection, not a verified origin.
+    if (format === 'Responses' && data.intent_replay_source === 'opencode-session-v1') {
+      format = 'OpenCode (extracted)';
+    }
     return {format, calls, eventCount:events.length};
   }
 

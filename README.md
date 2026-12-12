@@ -4,7 +4,7 @@ Intent Replay helps QA engineers investigate the gap between what an agent repor
 
 ## Capture a trace without changing the agent
 
-Choose [the desktop recorder](docs/TRACE_CAPTURE.md#record-a-test-app) for an authorized app that returns tool histories to its browser. Enter the test URL, perform one task, and choose a captured response. Build checks visually and use **Compare another trace** for a fresh session. The recorder cannot see tools kept solely on a backend.
+Choose [the desktop recorder](docs/TRACE_CAPTURE.md#record-a-test-app) for an authorized app that returns tool histories to its browser. Enter the test URL, perform one task, and choose a captured response. For [OpenCode Web](docs/TRACE_CAPTURE.md#opencode-web), refresh the finished session once while recording. Build checks visually and use **Compare another trace** for a fresh session. The recorder cannot see tools kept solely on a backend.
 
 To practice end to end, [start the capture desk](docs/TRACE_CAPTURE.md#run-the-meta-ticket-case). It runs a real Meta agent against fictional local tickets. **Run baseline with Meta** captures one history and evaluates six frozen checks. **Run corrected tool with Meta** captures the retest separately. Each live run uses Meta credits. Saved reviews and file imports use none.
 

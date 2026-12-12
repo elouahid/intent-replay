@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
+const {randomUUID}=require('node:crypto');
 const {openRecorder,address}=require('./record_agent_session.cjs');
 const assets=path.resolve(__dirname,'../intent_replay/static/trace-examples');
 const root=path.resolve(__dirname,'../../.local');
@@ -16,17 +17,35 @@ const before=fixture('baseline','before'), after=fixture('retest','after'), chec
 const expected=JSON.parse(before).filter(item=>item.type==='function_call').map(c=>c.call_id);
 const {extract}=require('../intent_replay/static/trace-recording.js');
 
+const password=randomUUID();
 function server() {
   const app=http.createServer((req,res)=>{
     const target=req.url;
-    if(target==='/') {
+    if(target==='/private' || target==='/other') {
+      if(target==='/other') {
+        app.otherRequests++;
+        if(req.headers.authorization) app.forwarded=true;
+      }
+      if(target==='/other' || req.headers.authorization!=='Basic '+Buffer.from('tester:'+password).toString('base64')) {
+        res.writeHead(401,{'WWW-Authenticate':'Basic realm="private-realm"'});
+        return res.end();
+      }
+    }
+    if(target==='/' || target==='/private') {
       res.setHeader('Content-Type','text/html');
       res.end('<button onclick="fetch(\'/history\')">View ticket</button>');
+    } else if(target==='/stream') {
+      res.setHeader('Content-Type','text/event-stream');
+      res.end('data: '+app.history+'\n\n');
+    } else if(target==='/large') {
+      res.setHeader('Content-Type','application/json');
+      res.end(' '.repeat(2*1024*1024+1));
     } else {
       res.setHeader('Content-Type','application/json');
       res.end(target==='/history'?app.history:'{}');
     }
   });
+  app.otherRequests=0;
   return new Promise(resolve=>app.listen(0,'127.0.0.1',()=>resolve(app)));
 }
 
@@ -41,9 +60,10 @@ async function main() {
   }
   console.log(path.basename(dir));
   const app=await server(), appURL='http://127.0.0.1:'+app.address().port+'/';
+  const other=await server(), otherURL='http://127.0.0.1:'+other.address().port+'/other';
   const {browser,page}=await openRecorder({headless:process.env.SHOW_RECORDER!=='1'});
   try {
-    page.setDefaultTimeout(9000);
+    page.setDefaultTimeout(15000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const id=n=>page.locator('#'+n);
@@ -65,13 +85,46 @@ async function main() {
       assert.equal(await target.evaluate(()=>typeof window.intentRecorder),'undefined');
       return target;
     }
+    async function challenge() {
+      await id('watch-url').fill(appURL+'private');
+      await click('watch-start');
+      await id('watch-login').waitFor();
+      assert.equal(await id('watch-origin').innerText(),new URL(appURL).origin);
+      assert.doesNotMatch(await id('watch-box').innerText(),/private-realm/);
+      await id('watch-user').fill('tester');
+      await id('watch-password').fill(password);
+    }
+    await challenge();
+    await click('watch-cancel');
+    assert.equal(await id('watch-password').inputValue(),'');
+    await challenge();
+    await click('watch-signin');
+    await id('watch-state').filter({hasText:'Recording test session'}).waitFor();
+    assert.equal(await id('watch-password').inputValue(),'');
+    const protectedTab=browser.contexts().find(c=>c!==page.context()).pages()[0];
+    await protectedTab.getByRole('button',{name:'View ticket'}).waitFor();
+    await protectedTab.evaluate(url=>fetch(url,{mode:'no-cors',credentials:'include',signal:AbortSignal.timeout(3000)}).catch(()=>{}),otherURL);
+    assert(other.otherRequests>0 && !other.forwarded);
+    await click('watch-cancel');
+    console.log('HTTP test sign-in, field clearing, cancel and separate-origin challenge passed.');
     const empty=await open(before);
+    await empty.evaluate(()=>Promise.all(['/stream','/large'].map(path=>fetch(path).then(r=>r.text()))));
+    await id('watch-counts').filter({hasText:'1 oversized or unreadable'}).waitFor();
+    assert.match(await id('watch-counts').innerText(),/1 event stream skipped/);
+    assert.match(await id('watch-status').innerText(),/reopen the conversation/);
+    assert.equal(await choices.count(),0);
+    await click('watch-focus');
     await empty.close();
     await id('watch-status').filter({hasText:'No supported tool history'}).waitFor();
     await click('watch-cancel');
     const first=await open(before);
+    assert.doesNotMatch(await id('watch-counts').innerText(),/stream|oversized/);
     await first.getByRole('button',{name:'View ticket'}).click();
     await choices.first().waitFor();
+    await first.evaluate(()=>Promise.all(Array.from({length:65},()=>fetch('/history').then(r=>r.json()))));
+    await id('watch-counts').filter({hasText:'65 repeats hidden'}).waitFor();
+    assert.equal(await choices.count(),1);
+    assert.match(await choices.first().innerText(),/All results paired/);
     await page.bringToFront();
     await shot('captured');
     await click('watch-stop');
@@ -115,6 +168,17 @@ async function main() {
     await shot('comparison');
     await click('compare');
     const unwanted=await open(before);
+    await unwanted.getByRole('button',{name:'View ticket'}).click();
+    await choices.first().waitFor();
+    app.history=after;
+    await unwanted.getByRole('button',{name:'View ticket'}).click();
+    await choices.nth(1).waitFor();
+    app.history=JSON.stringify([{type:'function_call',call_id:'partial',name:'read',arguments:'{}'}]);
+    await unwanted.getByRole('button',{name:'View ticket'}).click();
+    await choices.nth(2).waitFor();
+    assert.match(await choices.nth(0).innerText(),/All results paired/);
+    assert.match(await choices.nth(1).innerText(),/1 missing result/);
+    assert(await choices.nth(2).isDisabled());
     await click('watch-cancel');
     await id('watch-box').waitFor({state:'hidden'});
     assert(unwanted.isClosed() && await id('markdown').inputValue()===report);
@@ -125,6 +189,7 @@ async function main() {
   } finally {
     await browser.close();
     app.close();
+    other.close();
   }
 }
 main().catch(error=>{console.error(error);process.exit(1);});

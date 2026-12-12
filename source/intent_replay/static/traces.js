@@ -111,8 +111,21 @@
     }
     return {data,hash:await digest(bytes),example};
   }
+  function sameHistory(left,right) {
+    // Recorder projections omit chat context. Rank only tool events, keeping
+    // shared call positions and the relative order of all calls and results.
+    function relative(calls) {
+      const events=new Set(calls.flatMap(c=>[c.index,c.resultIndex]));
+      events.delete(null);
+      const rank=new Map([...events].sort((a,b)=>a-b).map((index,i)=>[index,i]));
+      return calls.map(({nth,index,resultIndex,...call})=>({
+        ...call,index:rank.get(index),resultIndex:resultIndex===null?null:rank.get(resultIndex)
+      }));
+    }
+    return left.length===right.length && sameValue(relative(left),relative(right));
+  }
   function requireDifferent(baseline,retest) {
-    if (baseline.hash === retest.hash || sameValue(baseline.data.calls,retest.data.calls)) {
+    if (baseline.hash === retest.hash || sameHistory(baseline.data.calls,retest.data.calls)) {
       throw new Error('This is the baseline file or an equivalent call history. Choose a different recorded trace.');
     }
   }
@@ -206,6 +219,13 @@
   }
   const show = value => Array.isArray(value) ? value.join(' → ') : JSON.stringify(value);
   const current = () => traces[side].data.calls[selected];
+  function displayValue(parent,value,prefix='') {
+    if (typeof value==='string' && /[\r\n]/.test(value)) {
+      const literal=el('details',undefined,'literal');
+      literal.append(el('summary','See exact escaped text'),el('code',show(value),'value'));
+      parent.append(el('code',prefix+value,'value'),literal);
+    } else parent.append(el('code',prefix+show(value),'value'));
+  }
 
   function render() {
     const fixed = Boolean(locked);
@@ -242,7 +262,7 @@
       }
     });
     if (missing.length) missing.push('Inspect the export before relying on these checks.');
-    if (traces.some(t=>t.recording)) missing.push('Browser snapshot only. Event numbers count extracted tool events. Tool values may be sensitive. Verify the session and scope before relying on a match.');
+    if (traces.some(t=>t.recording || t.data.format==='OpenCode (extracted)')) missing.push('Browser snapshot only. Event numbers count extracted tool events. Tool values may be sensitive. Verify the session and scope before relying on a match.');
     $('warning').hidden = !missing.length;
     $('warning').textContent = missing.join(' ');
     $('summary').hidden = true;
@@ -303,7 +323,8 @@
         const label = checks.label(path);
         if (!label.toLowerCase().includes($('filter').value.toLowerCase())) continue;
         const line = el('div',undefined,'field'), info = el('div');
-        info.append(el('strong',label),el('code',show(value),'value'));
+        info.append(el('strong',label));
+        displayValue(info,value);
         line.append(info);
         if (!locked) {
           const spec = {kind:'field',tool:call.name,occurrence:call.nth,source:part,path};
@@ -329,7 +350,8 @@
     if (!rules.length) target.append(el('p','Select + Check on a tool result or argument. Start with the final read to catch a write that never persisted.'));
     rules.forEach((rule,i) => {
       const card = el('div',undefined,'rule');
-      card.append(el('strong',ruleTitle(rule)),el('code','Expected ' + show(rule.expected),'value'));
+      card.append(el('strong',ruleTitle(rule)));
+      displayValue(card,rule.expected,'Expected ');
       const actions = el('div',undefined,'row');
       if (rule.kind!=='sequence') actions.append(btn('Edit',()=>edit(i),'quiet'));
       actions.append(btn('Remove',()=>{
@@ -459,12 +481,15 @@
     locked.checks.forEach((rule,n)=>{
       const row = el('div',undefined,exceptions[n]?'outcome exception':'outcome');
       const key = el('div');
-      key.append(el('strong',ruleTitle(rule)),el('code','Expected ' + show(rule.expected),'value'));
+      key.append(el('strong',ruleTitle(rule)));
+      displayValue(key,rule.expected,'Expected ');
       row.append(key);
       results.forEach(({rows},i)=>{
         const observed = rows[n], detail = el('section');
         detail.dataset.side = names[i];
-        detail.append(tag(observed.status),el('code',observed.reason || show(observed.actual),'value'));
+        detail.append(tag(observed.status));
+        if (observed.reason) detail.append(el('code',observed.reason,'value'));
+        else displayValue(detail,observed.actual);
         if (ref(observed)) detail.append(btn(ref(observed),()=>{
           side=i;
           selected = traces[i].data.calls.findIndex(c=>c.name===rule.tool && c.nth===rule.occurrence);
@@ -538,6 +563,10 @@
     const box=$('watch-box'), url=$('watch-url'), list=$('watch-snapshots');
     const status=$('watch-status'), state=$('watch-state'), error=$('watch-error');
     const start=$('watch-start'), stop=$('watch-stop'), cancel=$('watch-cancel');
+    const counts=$('watch-counts'), focus=$('watch-focus');
+    const login=$('watch-login'), signin=$('watch-signin'), origin=$('watch-origin');
+    const user=$('watch-user'), password=$('watch-password');
+    let stats={};
     let active=false, pending=false;
     $('capture-link').hidden=true;
     $('recording').textContent='Import HAR';
@@ -552,23 +581,76 @@
 
     function busy(value) {
       pending=value;
-      start.disabled=stop.disabled=cancel.disabled=list.inert=value;
+      start.disabled=stop.disabled=cancel.disabled=focus.disabled=signin.disabled=list.inert=value;
+    }
+    function clearLogin() {
+      user.value=password.value=origin.textContent='';
+      signin.hidden=login.hidden=true;
     }
     function clear() {
+      clearLogin();
       list.replaceChildren();
       $('watch-hint').hidden=true;
       state.classList.remove('active');
       status.textContent='';
+      stats={};
+      counts.hidden=true;
+      counts.textContent='';
+      box.classList.remove('ready');
       box.close();
     }
-    window.onTraceStop=message=>{
+    function guidance() {
+      const ready=!!list.querySelector('[data-rank="0"]');
+      box.classList.toggle('ready',ready);
+      const labels=[(stats.checked||0)+' JSON checked'];
+      if (stats.streams) labels.push(stats.streams+(stats.streams===1?' event stream':' event streams')+' skipped');
+      if (stats.skipped) labels.push(stats.skipped+' oversized or unreadable');
+      if (stats.unsupported) labels.push(stats.unsupported+(stats.unsupported===1?' unsupported session':' unsupported sessions'));
+      if (stats.repeats) labels.push(stats.repeats+(stats.repeats===1?' repeat':' repeats')+' hidden');
+      const count=list.childElementCount;
+      labels.push(count+(count===1?' snapshot':' snapshots'));
+      counts.hidden=false;
+      counts.textContent=labels.join(' · ');
+      if (ready) return 'Choose a snapshot with paired results. Check that the tools belong to your task.';
+      const next=active ? 'Keep recording. Once the reply finishes, reopen the conversation or refresh the test tab if safe.' :
+        'Record again and reopen the finished conversation. If it still has no usable history, ask for a sanitized tool export.';
+      if (count) return (list.querySelector('[data-rank="1"]') ?
+        'Only incomplete new evidence is available. ' : 'Only the original baseline was seen. ') + next;
+      const reason=stats.unsupported ? 'OpenCode needs one finished task in a new conversation with sequential tools. ' :
+        stats.streams ? 'Live streams are skipped. ' : '';
+      return active && !reason ? 'Perform one task in the test window, then return here. If no snapshot appears, reopen the finished conversation.' :
+        (active?'':'No supported tool history found. ')+reason+next;
+    }
+    function updateGuidance() {
+      const text=guidance();
+      if (status.textContent!==text) status.textContent=text;
+    }
+    window.onTraceProgress=value=>{
+      if (!active || !box.open) return;
+      stats=value;
+      updateGuidance();
+    };
+    window.onTraceStop=(message,loginOrigin,openFailed)=>{
       if (!box.open) return;
       active=false;
       state.classList.remove('active');
       state.textContent='Recording stopped';
-      stop.hidden=true;
-      status.textContent=(message ? message+' ' : '')+(list.childElementCount ?
-        'Choose a snapshot below.' : 'No supported tool history found. The app may keep its tools on the server or stream its replies.');
+      focus.hidden=stop.hidden=true;
+      if (loginOrigin) {
+        state.textContent='Sign in to the test server';
+        status.textContent=message;
+        origin.textContent=loginOrigin;
+        counts.hidden=true;
+        signin.hidden=login.hidden=false;
+        user.focus();
+        return;
+      }
+      if (openFailed) {
+        counts.hidden=true;
+        status.textContent=message;
+        return;
+      }
+      status.textContent=(message ? message+' ' : '')+guidance();
     };
     async function finish(discard,item) {
       if (pending) return;
@@ -591,40 +673,46 @@
       let parsed;
       try { parsed=TraceParser.parse(item.text); } catch { return; }
       const calls=parsed.calls, missing=calls.filter(c=>!c.complete).length;
-      const label='Browser response '+item.entry+' · '+parsed.format+' · '+calls.length+
-        (calls.length===1?' call':' calls')+' · '+missing+' missing results';
-      const alreadyUsed=locked && calls.length===traces[0].data.calls.length &&
-        calls.every((call,i)=>{
-          const {nth,...original}=traces[0].data.calls[i];
-          return sameValue(call,original);
-        });
+      const label=parsed.format+' · '+calls.length+(calls.length===1?' call':' calls')+
+        (missing?' · '+missing+' missing '+(missing===1?'result':'results'):' · All results paired');
+      const alreadyUsed=locked && sameHistory(traces[0].data.calls,calls);
       const choice=btn(label,()=>finish(false,item),'sample');
       if (alreadyUsed) {
         choice.disabled=true;
         choice.prepend(el('strong','Already in the baseline · '));
       }
-      choice.append(el('small',calls.slice(0,4).map(c=>c.name).join(' → ')+(calls.length>4?' …':'')));
+      choice.append(el('small',calls.slice(0,4).map(c=>c.name).join(' → ')+(calls.length>4?' …':'')+' · Browser response '+item.entry));
       choice.dataset.event=String(item.entry);
-      // Keep new evidence above repeated baseline responses.
+      choice.dataset.rank=alreadyUsed?'2':missing?'1':'0';
       const next=[...list.children].find(other=>
-        choice.disabled!==other.disabled ? other.disabled : Number(other.dataset.event)<item.entry);
+        choice.dataset.rank!==other.dataset.rank ? choice.dataset.rank<other.dataset.rank : Number(other.dataset.event)<item.entry);
       list.insertBefore(choice,next||null);
       $('watch-hint').hidden=false;
+      updateGuidance();
     };
+    focus.onclick=()=>window.intentRecorder('focus');
     stop.onclick=()=>finish(false);
     cancel.onclick=()=>finish(true);
     box.oncancel=event=>{event.preventDefault();finish(true);};
     url.onkeydown=event=>{if (event.key==='Enter') start.click();};
-    start.onclick=async ()=>{
+    start.onclick=()=>begin();
+    signin.onclick=()=>{
+      if (login.hidden || !user.reportValidity() || !password.reportValidity()) return;
+      begin({origin:origin.textContent,username:user.value,password:password.value});
+    };
+    password.onkeydown=event=>{if (event.key==='Enter') signin.click();};
+    async function begin(credentials) {
       if (pending || active || !url.reportValidity()) return;
+      clearLogin();
+      status.textContent='';
       error.hidden=true;
-      stop.hidden=false;
+      focus.hidden=stop.hidden=false;
       active=true;
       busy(true);
       state.textContent='Opening test app…';
-      box.showModal();
+      if (!box.open) box.showModal();
       try {
-        const response=await window.intentRecorder('start',url.value.trim());
+        const response=await window.intentRecorder('start',url.value.trim(),credentials);
         if (!response?.ok) {
           active=false;
           clear();
@@ -633,12 +721,12 @@
         } else if (active) {
           state.classList.add('active');
           state.textContent='Recording test session';
-          status.textContent='Perform one task in the isolated browser, then switch back to this tab. Only JSON responses from the selected origin are checked.';
+          updateGuidance();
         }
       } catch {
         status.textContent='The recorder did not respond. Stop recording or close the test tab.';
       } finally { busy(false); }
-    };
+    }
   }
   $('choose').onclick = ()=>$('trace-file').click();
   $('recording').onclick = ()=>$('recording-box').showModal();

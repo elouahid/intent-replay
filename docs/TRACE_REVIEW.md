@@ -2,7 +2,7 @@
 
 Use **Review a trace** from the [local demo](../README.md#run-the-saved-replay-demonstration). The browser reads JSON on your device. No provider key, tool connection or model request is needed. You can also [run saved checks with Node.js](#automate-the-same-checks).
 
-No export yet? [Record a test app, open a browser recording, or run the live Meta ticket case](TRACE_CAPTURE.md). The built-in ticket example below remains available offline.
+No export yet? [Record a test app, open a browser recording, or run the live Meta ticket case](TRACE_CAPTURE.md). For [OpenCode Web](TRACE_CAPTURE.md#opencode-web), select the finished session in the recorder and save the extracted JSON. The built-in ticket example below remains available offline.
 
 ## Reopen a saved comparison
 

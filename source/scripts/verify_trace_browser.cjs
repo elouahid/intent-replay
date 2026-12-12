@@ -231,6 +231,12 @@ async function verify() {
     await upload('open-plan',plan);
     await click('run');
     assert.deepEqual(await statuses(),['MISMATCH']);
+    // Removing context in a tool-only recording cannot make a full history fresh.
+    await click('compare');
+    await upload('choose',example('before'));
+    await p.getByText(/equivalent call history/).waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH']);
+    await click('cancel-import');
     await click('compare');await click('recording');
     await upload('read-har',har([retestEntry]));
     await snapshot(/Entry 1 .* response/).click();
@@ -270,6 +276,28 @@ async function verify() {
     await click('args');await expectValue('limit','1');
     await click('run');
     assert.deepEqual(await statuses(),['MATCH']);
+    // A simultaneous group, separate messages, or reordered results remain distinct.
+    await p.reload();
+    const [context,assistant,output]=history.messages;
+    const first=assistant.tool_calls[0], second={...first,id:'cd'};
+    const group={role:'assistant',tool_calls:[first,second]};
+    const other={...output,tool_call_id:second.id};
+    await paste(JSON.stringify([context,group,output,other]));
+    await click('order');await click('run');
+    assert.deepEqual(await statuses(),['MISMATCH']);
+    await click('compare');
+    await paste(JSON.stringify([group,output,other]));
+    await p.getByText(/equivalent call history/).waitFor();
+    for (const [events,expected] of [
+      [[group,other,output],'MISMATCH'],
+      [[assistant,{role:'assistant',tool_calls:[second]},output,other],'MISMATCH'],
+      [[assistant,output,{role:'assistant',tool_calls:[second]},other],'MATCH']
+    ]) {
+      if (!await id('intake').isVisible()) await click('compare');
+      await paste(JSON.stringify(events));
+      await id('intake').waitFor({state:'hidden'});
+      assert.deepEqual(await statuses(),['MISMATCH',expected]);
+    }
     await p.reload();
     const data = fs.readFileSync(example('before'),'utf8');
     const drop = await p.evaluateHandle(text=>{
