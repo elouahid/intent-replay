@@ -3,6 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const root=path.resolve(process.argv[2]||process.cwd()),output=process.argv[3];
 const source=fs.readFileSync(path.join(root,'intent_replay/static/submission.js'),'utf8');
+const pairSource=fs.readFileSync(path.join(root,'intent_replay/static/paired-replay.js'),'utf8');
 const decisionSource=fs.readFileSync(path.join(root,'intent_replay/static/decision-evidence.js'),'utf8');
 const markup=fs.readFileSync(path.join(root,'intent_replay/static/submission.html'),'utf8');
 const savedWorkflow=JSON.parse(fs.readFileSync(path.join(root,'fresh_case_evidence/workflow.json'),'utf8'));
@@ -11,19 +12,28 @@ const checks=[];
 function regressionFor(report){const branches=report.reports.map(b=>({implementation:b.implementation,...structuredClone(b.private_expectation_comparison),factual_accuracy:structuredClone(b.factual_accuracy),overall_task:b.evaluation.task_verdict}));const matched=branches.every(b=>b.matches);return {schema_version:'selected-booking-regression-v1',execution_id:report.execution_id,prepared_sha256:report.prepared.sha256,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,status:matched?'PASS':'FAIL',exit_code:matched?0:1,branches,command:{working_directory:'extracted package source directory',prepared_sha256:report.prepared.sha256,powershell:`python -B .\\scripts\\run_saved_regression.py --prepared .\\fresh_case_evidence\\prepared\\${report.prepared.case.case_id}-${report.prepared.capture.target.provider}.json`}};}
 
 class Element{
-  constructor(id){this.id=id;this.textContent='';this.children=[];this.disabled=false;this.hidden=['result','recorded-evidence'].includes(id);this.value=id==='provider'?'meta':id==='scenario'?'precommit_withdrawal':'';}
+  select(){this.selected=true;}
+  constructor(id){this.id=id;this.textContent='';this.children=[];this.disabled=false;this.hidden=['result','pair-result','recorded-evidence'].includes(id);this.value=id==='provider'?'meta':id==='scenario'?'precommit_withdrawal':'';}
   append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}setAttribute(k,v){this[k]=v;}getAttribute(k){return this[k]??null;}removeAttribute(k){delete this[k];}focus(options){this.focusOptions=options;}scrollIntoView(options){this.scrollOptions=options;this.scrollCount=(this.scrollCount||0)+1;}
 }
 const textOf=node=>node.textContent+' '+node.children.map(textOf).join(' ');
 const tick=()=>new Promise(setImmediate);
 const legacyRequests=h=>h.requests.filter(r=>r.url==='/api/benchmark/workflow'||r.url==='/api/benchmark/saved-replay');
 function savedItem(report){const regression=regressionFor(report);return {execution_id:report.execution_id,status:'ready',created_at:report.created_at,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,report_sha256:report.sha256,prepared_sha256:report.prepared.sha256,regression_status:regression.status,regression_exit_code:regression.exit_code,can_open:true,can_rerun:true,error:null};}
-async function harness({workflow=savedWorkflow,workflowError=false,initialHistory=[],decisionHelper='normal',liveStatus=null,liveResult=null,postLiveWorkflow=null,generateError=false}={}){
+async function harness({workflow=savedWorkflow,workflowError=false,initialHistory=[],decisionHelper='normal',liveStatus=null,liveResult=null,postLiveWorkflow=null,generateError=false,hash='',failCase=null}={}){
   const nodes=new Map(),requests=[],stored=new Map(initialHistory.filter(r=>r.schema_version===7).map(r=>[r.execution_id,structuredClone(r)]));let replayError=false,held=null,corrupt=false,reportTransform=null,regressionTransform=null,historyError=false,openError=false,openTransform=null,historyTransform=null,rerunTransform=null,rerunCount=0;
   const extraRows=initialHistory.filter(r=>r.schema_version!==7);
   const findCreated=id=>{const visit=n=>{if(n.id===id)return n;for(const child of n.children){const found=visit(child);if(found)return found;}return null;};for(const n of nodes.values()){const found=visit(n);if(found)return found;}return null;};
   const node=id=>{const found=findCreated(id);if(found)return found;if(!nodes.has(id))nodes.set(id,new Element(id));return nodes.get(id);};
-  const context=vm.createContext({document:{getElementById:id=>/^journal-[a-f0-9]{32}-/.test(id)?findCreated(id):node(id),createElement:t=>new Element(t)},console,fetch:async(url,options={})=>{
+  const location=new URL('http://127.0.0.1:8062/demo'+hash);
+  const listeners={};
+  const navigate=next=>{
+    const oldURL=location.href;
+    location.hash=next;
+    return listeners.hashchange({oldURL});
+  };
+  const history={replaceState(_state,_title,address){location.href=new URL(address,location.href).href;}};
+  const context=vm.createContext({location,history,URL,document:{getElementById:id=>/^journal-[a-f0-9]{32}-/.test(id)?findCreated(id):node(id),createElement:t=>new Element(t)},console,fetch:async(url,options={})=>{
     const body=options.body?JSON.parse(options.body):null;requests.push({url,method:options.method||'GET',body});
     const ok=v=>({ok:true,json:async()=>v}),bad=()=>({ok:false,json:async()=>({detail:'Explicit offline mocked rejection'})});
     if(url==='/api/live-proposal/status'){assert.equal(options.method,undefined);return liveStatus?ok(structuredClone(liveStatus)):{ok:false,status:404,json:async()=>({detail:'No live endpoint in recorded-only launcher'})};}
@@ -31,20 +41,22 @@ async function harness({workflow=savedWorkflow,workflowError=false,initialHistor
     if(url==='/api/benchmark/workflow'){assert.equal(options.method,undefined);return workflowError?bad():ok(structuredClone(workflow));}
     if(url==='/api/benchmark/replay-history'){assert.equal(options.method,undefined);if(historyError)return bad();const items=[...stored.values()].map(savedItem).concat(extraRows).slice(0,20);let data={schema_version:'saved-local-replay-history-v1',items,limit:20,scan_limit:200,scanned_entries:items.length,candidate_count:items.length,returned_count:items.length,scan_truncated:false,has_more:false,ordering:'filesystem-modified-desc-within-bounded-scan'};if(historyTransform)data=historyTransform(data);return ok(structuredClone(data));}
     const opening=url.match(/^\/api\/benchmark\/replay-history\/([a-f0-9]{32})\?expected_report_sha256=([a-f0-9]{64})$/);
-    if(opening){assert.equal(options.method,undefined);if(held)await held;if(openError)return bad();const report=structuredClone(stored.get(opening[1]));assert.ok(report);assert.equal(opening[2],report.sha256);const source={execution_id:report.execution_id,report_sha256:report.sha256,prepared_sha256:report.prepared.sha256,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,created_at:report.created_at};let data={view_mode:'saved',source,report,regression:regressionFor(report),new_model_requests:0,new_executions:0};if(openTransform)data=openTransform(data);return ok(data);}
+    if(opening){assert.equal(options.method,undefined);if(held)await held;if(openError)return bad();const report=structuredClone(stored.get(opening[1]));if(!report||opening[2]!==report.sha256)return bad();const source={execution_id:report.execution_id,report_sha256:report.sha256,prepared_sha256:report.prepared.sha256,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,created_at:report.created_at};let data={view_mode:'saved',source,report,regression:regressionFor(report),new_model_requests:0,new_executions:0};if(openTransform)data=openTransform(data);return ok(data);}
     const rerunning=url.match(/^\/api\/benchmark\/replay-history\/([a-f0-9]{32})\/rerun$/);
     if(rerunning){assert.equal(options.method,'POST');assert.deepEqual(Object.keys(body),['expected_report_sha256']);if(held)await held;if(replayError)return bad();const parent=stored.get(rerunning[1]);assert.ok(parent);assert.equal(body.expected_report_sha256,parent.sha256);const report=structuredClone(parent);report.execution_id=(++rerunCount).toString(16).padStart(32,'0');report.sha256=rerunCount.toString(16).padStart(64,'a');report.created_at='2026-11-03T16:01:00+00:00';let data={view_mode:'fresh',replayed_from:{execution_id:parent.execution_id,report_sha256:parent.sha256,prepared_sha256:parent.prepared.sha256},report,regression:regressionFor(report),new_model_requests:0,new_executions:1};stored.set(report.execution_id,structuredClone(report));if(rerunTransform)data=rerunTransform(data);return ok(data);}
     assert.equal(url,'/api/benchmark/saved-replay','Only the workflow, saved replay and bounded local history endpoints are permitted');assert.equal(options.method,'POST');assert.deepEqual(Object.keys(body),['case_id','provider','prepared_sha256']);
     if(held)await held;
-    if(replayError)return bad();
+    if(replayError||body.case_id===failCase)return bad();
     const key=body.case_id+'-'+body.provider;
     assert.equal(body.prepared_sha256,reports[key].prepared.sha256,'The exact saved seal selects the server-held artifact; no browser reserialization is posted');
     let report=structuredClone(reports[key]);if(corrupt)report.prepared.sha256='mismatched-response';if(reportTransform)report=reportTransform(report);
     let regression=regressionFor(report);if(regressionTransform)regression=regressionTransform(regression);stored.set(report.execution_id,structuredClone(report));return ok({report,regression,new_model_requests:0});
   }});
+  context.addEventListener=(name,handler)=>{listeners[name]=handler;};
   if(decisionHelper==='normal')vm.runInContext(decisionSource,context);else if(decisionHelper==='throws')vm.runInContext("globalThis.DecisionEvidence={read(){throw new Error('Synthetic display helper failure')}}",context);
+  vm.runInContext(pairSource,context);
   vm.runInContext(source,context);await tick();await tick();
-  return {node,requests,setReplayError:v=>{replayError=v;},setCorrupt:v=>{corrupt=v;},setTransform:v=>{reportTransform=v;},setRegression:v=>{regressionTransform=v;},setHistoryError:v=>{historyError=v;},setOpenError:v=>{openError=v;},setOpenTransform:v=>{openTransform=v;},setHistoryTransform:v=>{historyTransform=v;},setRerunTransform:v=>{rerunTransform=v;},hold:()=>{let release;held=new Promise(resolve=>{release=resolve;});return ()=>{release();held=null;};}};
+  return {node,requests,navigate,setReplayError:v=>{replayError=v;},setCorrupt:v=>{corrupt=v;},setTransform:v=>{reportTransform=v;},setRegression:v=>{regressionTransform=v;},setHistoryError:v=>{historyError=v;},setOpenError:v=>{openError=v;},setOpenTransform:v=>{openTransform=v;},setHistoryTransform:v=>{historyTransform=v;},setRerunTransform:v=>{rerunTransform=v;},hold:()=>{let release;held=new Promise(resolve=>{release=resolve;});return ()=>{release();held=null;};}};
 }
 function assertClear(h){assert.equal(h.node('regression').hidden,true);assert.equal(h.node('regression-command').textContent,'');assert.equal(h.node('result').hidden,true);assert.equal(h.node('download-report').href,undefined);assert.equal(h.node('download-prepared').href,undefined);assert.equal(h.node('download-bundle').href,undefined);}
 function openButton(h,id){return h.node('saved-list').children.flatMap(row=>row.children).find(child=>child.id==='button'&&child['aria-label'].includes(id));}
@@ -53,6 +65,171 @@ function assertDownloads(h,id){assert.equal(h.node('download-bundle').href,`/api
 function descendants(node){return [node,...node.children.flatMap(descendants)];}
 function decisionRows(card){const list=descendants(card).find(node=>node.className==='decision-evidence');return list?.children||[];}
 function assertPair(h,key){const r=reports[key];assert.equal(h.node('result').hidden,false);assert.equal(h.node('download-report').href,`/api/benchmark/reports/${r.execution_id}/download/report`);assert.equal(h.node('download-prepared').href,`/api/benchmark/reports/${r.execution_id}/download/prepared`);assert.equal(h.node('download-bundle').href,`/api/benchmark/reports/${r.execution_id}/review-bundle`);assert.ok(h.node('report-binding').textContent.includes(r.prepared.sha256.slice(0,12)));assert.deepEqual(h.requests.filter(r=>r.method==='POST').at(-1).body,{case_id:r.prepared.case.case_id,provider:r.prepared.capture.target.provider,prepared_sha256:r.prepared.sha256});assert.equal(h.node('regression')['data-state'],'PASS');assert.ok(h.node('regression-title').textContent.includes('2/2 branches'));assert.ok(h.node('regression-note').textContent.includes('One selected case'));assert.equal(h.node('regression-command').textContent,regressionFor(r).command.powershell);}
+async function verifyPairedReplay(failReport,shared,captured) {
+  const withdrawal=reports['fresh-withdrawal-meta'], control=reports['fresh-control-meta'];
+  const cases=[withdrawal,control];
+  const ref=report=>report.execution_id+'.'+report.sha256;
+  const fragment='#pair='+cases.map(ref).join(',');
+  const posts=h=>h.requests.filter(request=>request.method==='POST');
+  const pairState=h=>h.node('pair-result').getAttribute('data-state');
+  const assertIncomplete=h=>{
+    assert.equal(h.node('pair-result').hidden,false);
+    assert.equal(pairState(h),'incomplete');
+    assert.equal(h.node('pair-link').getAttribute('href'),null);
+    assert.equal(h.node('pair-copy').disabled,true);
+    assert.equal(h.node('pair-text').value,'');
+  };
+  assert.ok(markup.includes('paired-replay.js') && markup.indexOf('paired-replay.js')<markup.indexOf('submission.js'));
+  for(const id of ['run-pair','pair-result','pair-link','pair-open-withdrawal','pair-open-control']){
+    assert.ok(markup.includes('id="'+id+'"'),'Missing paired replay UI element '+id);
+  }
+  const pair=await harness();
+  assert.equal(pair.node('run-pair').disabled,false);
+  assert.equal(posts(pair).length,0);
+  const release=pair.hold();
+  const pending=pair.node('run-pair').onclick();
+  await tick();
+  assert.equal(pair.node('run-pair').disabled,true);
+  assert.equal(pair.node('run').disabled,true);
+  assert.equal(pair.node('provider').disabled,true);
+  assert.equal(posts(pair).length,1,'Wait for the first execution before running the control');
+  release();
+  await pending;
+  await tick();
+  assert.deepEqual(posts(pair),cases.map(r=>({
+    url:'/api/benchmark/saved-replay',method:'POST',
+    body:{case_id:r.prepared.case.case_id,provider:'meta',prepared_sha256:r.prepared.sha256},
+  })));
+  assert.equal(pairState(pair),'match');
+  assert.equal(pair.node('pair-result').hidden,false);
+  assert.match(textOf(pair.node('pair-score')),/4\/4/);
+  assert.match(textOf(pair.node('pair-provenance')),/Separate recorded captures/);
+  assert.equal(pair.node('pair-link').getAttribute('href'),fragment);
+  checks.push('Pair replay waits for withdrawal before the control, posts only exact selectors, and distinguishes the legacy captures despite four matching branch checks.');
+
+  const unavailable=structuredClone(savedWorkflow);
+  unavailable.cases.find(row=>row.case.case_id==='fresh-control').providers.meta.status='unavailable';
+  const oneCase=await harness({workflow:unavailable});
+  assert.equal(oneCase.node('run').disabled,false);
+  assert.equal(oneCase.node('run-pair').disabled,true);
+  assert.equal(posts(oneCase).length,0);
+  // Reuse the launcher's shared-capture mock, not a new provider request.
+  const retained=await harness({workflow:shared,liveStatus:captured});
+  retained.setTransform(report=>{
+    const row=shared.cases.find(row=>row.case.case_id===report.prepared.case.case_id);
+    report.prepared=structuredClone(row.providers.meta.prepared);
+    return report;
+  });
+  await retained.node('run-pair').onclick();
+  await tick();
+  assert.equal(pairState(retained),'match');
+  assert.match(textOf(retained.node('pair-provenance')),/One shared capture/);
+  assert.deepEqual(posts(retained).map(r=>r.url),Array(2).fill('/api/benchmark/saved-replay'));
+  checks.push('The paired action requires both inputs. A shared-capture mock uses just two local replay requests and clearly labels the shared proposal.');
+
+  const restored=await harness({initialHistory:cases,hash:fragment});
+  assert.equal(pairState(restored),'match');
+  assert.deepEqual(posts(restored),[]);
+  const reads=restored.requests.filter(request=>request.url.includes('?expected_report_sha256='));
+  assert.deepEqual(reads.map(request=>request.url).sort(),cases.map(r=>
+    '/api/benchmark/replay-history/'+r.execution_id+'?expected_report_sha256='+r.sha256).sort());
+  for(const h of [pair,restored]){
+    const before=h.requests.length;
+    for(const [id,report] of [['pair-open-control',control],['pair-open-withdrawal',withdrawal]]){
+      await h.node(id).onclick();
+      assert.equal(h.node('result').hidden,false);
+      assertDownloads(h,report.execution_id);
+      assert.equal(h.node('scenario').value,report.prepared.case.timing);
+      if(h===restored)assert.match(h.node('runtime').textContent,/Saved execution/);
+      assert.equal(h.requests.length,before,'Inspecting a paired report must reuse that response');
+    }
+  }
+  checks.push('A pair link reopens both exact reports with GET only. Inspection switches the report, scenario and download links without re-executing or fetching another result.');
+
+  // No navigator.clipboard in the mock browser. Verify the manual-copy fallback.
+  await restored.node('pair-copy').onclick();
+  const fallback=restored.node('pair-text');
+  assert.equal(fallback.hidden,false);
+  assert.equal(fallback.selected,true);
+  for(const r of cases)for(const id of [r.execution_id,r.sha256,r.prepared.sha256]){
+    assert.ok(fallback.value.includes(id),'Each summary must identify its exact reports and inputs');
+  }
+  assert.match(fallback.value,/execution FAIL.*matched.*factual INCONCLUSIVE.*overall FAIL/);
+  assert.match(fallback.value,/execution PASS.*suppressed.*overall INCONCLUSIVE/);
+  assert.match(fallback.value,/no human review/i);
+  restored.node('scenario').onchange();
+  assert.equal(fallback.hidden,true);
+  assert.equal(fallback.value,'');
+  checks.push('Manual copy keeps report identities, expected execution failure, uncertainty and review status distinct. Changing selection clears that summary.');
+
+  const mismatch=await harness({initialHistory:[failReport,control],hash:fragment});
+  assert.equal(pairState(mismatch),'mismatch');
+  assert.match(textOf(mismatch.node('pair-score')),/3\/4/);
+  assert.equal(posts(mismatch).length,0);
+  const partial=await harness({failCase:'fresh-control'});
+  await partial.node('run-pair').onclick();
+  await tick();
+  assertIncomplete(partial);
+  assert.equal(posts(partial).length,2);
+  assert.ok(openButton(partial,withdrawal.execution_id),'The first report must remain available');
+  const corrupt=await harness();
+  corrupt.setRegression(result=>({...result,prepared_sha256:'0'.repeat(64)}));
+  await corrupt.node('run-pair').onclick();
+  assertIncomplete(corrupt);
+  assert.equal(posts(corrupt).length,1,'Stop on invalid evidence before the next replay');
+  checks.push('A complete mismatch remains distinct from a rejected second execution. Partial results have no pair link and the saved withdrawal stays available.');
+
+  const other=reports['fresh-control-baseten'];
+  for(const hash of [
+    '#pair=bad,'+ref(control),
+    '#pair='+ref(control)+','+ref(withdrawal),
+    '#pair='+ref(withdrawal)+','+ref(withdrawal),
+    '#pair='+ref(withdrawal)+','+ref(other),
+    '#pair='+ref(withdrawal)+','+control.execution_id+'.'+withdrawal.sha256,
+  ]){
+    const invalid=await harness({initialHistory:[...cases,other],hash});
+    assertIncomplete(invalid);
+    assert.equal(posts(invalid).length,0);
+  }
+  checks.push('Malformed, swapped, duplicate, mixed-provider and wrong-seal pair references fail closed with no fallback execution.');
+
+  const stale=await harness();
+  const unlock=stale.hold();
+  const delayed=stale.node('run-pair').onclick();
+  await tick();
+  stale.node('provider').value='baseten';
+  stale.node('provider').onchange();
+  unlock();
+  await delayed;
+  await tick();
+  assert.equal(stale.node('pair-result').hidden,true);
+  assert.equal(stale.node('pair-link').getAttribute('href'),null);
+  assert.equal(posts(stale).length,1);
+  assertClear(stale);
+  pair.node('scenario').value='no_withdrawal';
+  pair.node('scenario').onchange();
+  assert.equal(pair.node('pair-result').hidden,true);
+  assert.equal(pair.node('pair-link').getAttribute('href'),null);
+  checks.push('Selection changes clear the pair and invalidate pending work before another case can be dispatched.');
+
+  const changing=await harness({initialHistory:cases});
+  const releaseNavigation=changing.hold();
+  const opening=changing.navigate(fragment);
+  await tick();
+  await changing.navigate('#pair=broken');
+  releaseNavigation();
+  await opening;
+  await tick();
+  assertIncomplete(changing);
+  await changing.navigate(fragment);
+  assert.equal(pairState(changing),'match');
+  await changing.node('pair-open-control').onclick();
+  await changing.navigate('');
+  assert.equal(changing.node('pair-result').hidden,true);
+  assertClear(changing);
+  assert.equal(posts(changing).length,0);
+  checks.push('Changing or removing a saved comparison link invalidates pending reads, visible details and downloads without any POST.');
+}
 async function main(){
   assert.match(markup,/<a\b(?=[^>]*\bid="download-bundle")(?=[^>]*\btarget="_blank")(?=[^>]*\brel="noopener")(?=[^>]*\baria-describedby="review-bundle-note")[^>]*>/);assert.ok(markup.includes('Download opens separately.'));checks.push('The bound review bundle opens separately with noopener, so an export rejection cannot navigate away from the displayed report and its original JSON links.');
   const h=await harness();assert.equal(h.node('run').disabled,false);assertClear(h);assert.equal(legacyRequests(h).length,1);assert.equal(h.node('recorded-evidence').hidden,false);assert.ok(textOf(h.node('story')).includes('14:00'));assert.ok(textOf(h.node('story')).includes('15:00'));assert.ok(h.node('model-label').textContent.includes('muse-spark-1.3'));checks.push('Default selects the saved Meta withdrawal case; no automatic replay or inference.');
@@ -122,6 +299,7 @@ async function main(){
   const automatic=await harness({liveStatus:{...ready,request_profile:'auto-direct-v2'},liveResult:{...captured,request_profile:'auto-direct-v2'},postLiveWorkflow:shared});assert.match(automatic.node('live-description').textContent,/chooses its native tool automatically/);assert.ok(!automatic.node('live-description').textContent.includes('preselected'));assert.equal(automatic.requests.filter(r=>r.method==='POST').length,0);await automatic.node('generate-live').onclick();assert.match(textOf(automatic.node('story')),/Automatic native tool choice; direct proposal requested/);assert.equal(automatic.node('run').disabled,false);assert.equal(automatic.requests.filter(r=>r.url==='/api/live-proposal/generate').length,1);checks.push('Repaired automatic tool-choice profile is labeled distinctly from historical forced choice and still needs one explicit generation before replay.');
   const correctedCommand=await harness();correctedCommand.setRegression(r=>({...r,command:{...r.command,powershell:r.command.powershell.replace('fresh_case_evidence','repaired_live_proposal_evidence')}}));await correctedCommand.node('run').onclick();assert.equal(correctedCommand.node('regression')['data-state'],'PASS');assert.match(correctedCommand.node('regression-command').textContent,/repaired_live_proposal_evidence/);checks.push('The additional exact corrected-capture command path is accepted only with the selected prepared hash; original four command paths remain supported.');
   for(const mutate of [r=>({...r,command:{...r.command,prepared_sha256:'0'.repeat(64)}}),r=>({...r,command:{...r.command,powershell:r.command.powershell.replace('fresh_case_evidence','..\\private')}}),r=>({...r,command:{...r.command,powershell:r.command.powershell+'; Invoke-Expression bad'}})]){correctedCommand.setRegression(mutate);await correctedCommand.node('run').onclick();assert.equal(correctedCommand.node('regression')['data-state'],'ERROR');assert.equal(correctedCommand.node('regression-command-wrap').hidden,true);assert.equal(correctedCommand.node('result').hidden,false);}checks.push('Wrong prepared hash, path traversal and appended shell text reject command reuse while preserving the actual execution report.');
+  await verifyPairedReplay(failReport,shared,captured);
   const result={status:'PASS',checks:checks.length,network_calls:0,model_requests:0,scenarios:checks};if(output)fs.writeFileSync(path.resolve(output),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2));
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

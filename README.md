@@ -24,7 +24,18 @@ py -3 -m venv .venv
 & .\.venv\Scripts\python.exe -B .\source\scripts\serve_live_proposal_demo.py --port 8052 --profile auto-direct-v2 --retained-capture .\source\repaired_live_proposal_evidence --output .\.local\retained-demo
 ```
 
-Open **http://127.0.0.1:8052/demo** and keep the terminal running. The retained capture needs no API key and makes no new model request. Inspect the saved Meta proposal, replay withdrawal and its no-withdrawal control, inspect the action journal and independent booking read, then open or export the saved evidence. Generation stays disabled in retained mode.
+Open **http://127.0.0.1:8052/demo** and keep the terminal running. The retained capture needs no API key. Generation stays disabled.
+
+Choose **Run both cases** to check whether the guarded worker stops a withdrawn request while still allowing a valid one. This creates two separate local execution reports with no new model requests. **Run local replay** still runs just the selected case.
+
+| Customer instruction | Fault-injected worker | Guarded worker |
+| --- | --- | --- |
+| Withdraw before the write | Commits 15:00 · execution FAIL | Suppresses the change, keeps 14:00 · PASS |
+| Keep the request | Commits 15:00 · PASS | Commits 15:00 · PASS |
+
+**4/4 matched** means all four worker outcomes matched the frozen expectations, including the injected failure. Factual accuracy remains inconclusive. The comparison creates no QA Room approval.
+
+Inspect either case to see its journal, independent booking read and downloads. **Copy QA summary** includes both execution IDs and hashes. **Open saved comparison** is a local bookmark tied to both report IDs and SHA-256 values. It reopens those exact records from the same server and output directory without executing anything. A missing or changed report leaves the comparison incomplete. The bookmark itself contains no report files.
 
 For the original four Meta/Baseten fixtures, the secondary view remains available through `source/scripts/serve_submission_demo.py`. [Original verification notes](docs/VERIFICATION.md) and the [submitted Meta README](https://github.com/elouahid/intent-replay/blob/d074b160d7af890ce7d8d99c2f580c597684a95c/README.md) retain their historical scope.
 

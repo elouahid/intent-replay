@@ -1,0 +1,77 @@
+:is(#pair-result, #pair-result *, #pair-back)[hidden] { display: none; }
+.replay-actions, .pair-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#run-pair {
+  min-height: 44px; border: 1px solid #90b3a7; border-radius: 8px; color: var(--ink);
+  background: #e9f5ee; padding: 10px 18px; font-size: .85rem; font-weight: 700;
+}
+#run-pair:hover:enabled { background: #d7eee2; border-color: var(--green); }
+#live-actions[hidden] { display: none; }
+#pair-result {
+  --tone: var(--green); --wash: #e9f5ee;
+  scroll-margin: 18px; margin: 22px 0; padding: clamp(16px, 2.2vw, 28px);
+  background: white; border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere;
+}
+#pair-result[data-state=mismatch] { --tone: var(--red); --wash: #fff0ed; }
+#pair-result[data-state=incomplete] { --tone: var(--gold); --wash: #f9f1dd; }
+.pair-top, .pair-tools, .pair-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+#pair-title { max-width: 30em; font-size: clamp(1.32rem, 2.2vw, 1.84rem); line-height: 1.22; text-wrap: balance; }
+#pair-mode { color: var(--tone); }
+.pair-metric {
+  flex-shrink: 0; display: grid; gap: 1px; padding: 10px 16px; background: var(--wash);
+  border-radius: 9px; color: var(--tone); font-weight: 650; font-size: .77rem;
+}
+.pair-metric strong { font-size: 1.24rem; line-height: 1.3; letter-spacing: -.025em; }
+#pair-explanation { margin: 10px 0 21px; font-size: .92rem; max-width: 88ch; }
+.pair-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
+.pair-case { border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.pair-case h3 { font-size: 1.11rem; letter-spacing: -.02em; }
+.pair-context, .pair-row p, #pair-scope, #pair-provenance, .pair-empty {
+  font-size: .83rem; color: var(--muted); margin: 2px 0 11px;
+}
+.pair-row { border-top: 1px solid var(--line); padding: 12px 0; font-size: .9rem; }
+.pair-row p { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.pair-verdict { display: grid; gap: 3px; justify-items: end; font-size: .71rem; color: var(--muted); }
+.pair-verdict .badge { font-size: .77rem; }
+.pair-diff { color: var(--red); font-size: .77rem; font-weight: 700; }
+.pair-case button, #pair-back { font-size: .83rem; white-space: normal; text-align: left; }
+.pair-case button { margin-top: 4px; }
+#pair-back { margin: 0 0 12px; }
+#pair-scope { margin: 14px 0 18px; }
+#pair-provenance { color: var(--ink); font-weight: 600; margin: 0 0 4px; }
+.pair-tools { border-top: 1px solid var(--line); padding-top: 16px; align-items: start; }
+.pair-tools > div { min-width: 0; }
+.pair-buttons { gap: 16px; font-size: .81rem; font-weight: 650; flex-shrink: 0; }
+#pair-ids summary, #pair-copy-status { font-size: .78rem; }
+#pair-bindings { font-size: .78rem; }
+#pair-bindings > div { margin-top: .8rem; }
+#pair-bindings code { display: block; margin: 3px 0; font-size: .73rem; }
+#pair-copy-status { text-align: right; margin: 0; }
+#pair-copy-status:not(:empty) { margin-top: .7rem; }
+#pair-text { width: 100%; resize: vertical; padding: .65rem; margin-top: .6rem; }
+@media (max-width: 940px) {
+  .controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .replay-actions { grid-column: 1/-1; }
+  .replay-actions button { flex: 1; }
+  .pair-tools { flex-direction: column; }
+  .pair-buttons { flex-shrink: 1; }
+  #pair-copy-status { text-align: left; }
+}
+@media (max-width: 700px) {
+  .pair-grid, .controls { grid-template-columns: minmax(0,1fr); }
+  .pair-grid { gap: 12px; }
+  .pair-case { padding: 13px; }
+  .pair-top { align-items: stretch; flex-direction: column; gap: 12px; }
+  .pair-metric { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+  .pair-metric strong { font-size: 1rem; }
+  .pair-row { padding: 9px 0; gap: 6px; }
+  .pair-row p, .pair-context { font-size: .78rem; }
+  .pair-verdict { flex-shrink: 0; }
+  #pair-explanation { font-size: .84rem; margin-bottom: 14px; }
+}
+@media (max-width: 440px) {
+  .replay-actions { flex-direction: column; align-items: stretch; }
+  .replay-actions button { width: 100%; }
+  .pair-metric { flex-wrap: wrap; }
+}
