@@ -83,6 +83,8 @@
     $('intake').hidden = !show;
     $('intake').classList.toggle('compact',Boolean(locked));
     $('examples').hidden = Boolean(locked);
+    $('pair-help').hidden = Boolean(locked);
+    $('trace-file').multiple = !locked;
     $('upload-title').textContent = locked ? 'Drop a retest trace here' : 'Drop a trace here';
     $('cancel-import').hidden = !locked;
     $('choose').textContent = locked ? 'Choose retest' : 'Choose trace';
@@ -95,33 +97,75 @@
     const keys=Object.keys(a);
     return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k) && sameValue(a[k],b[k]));
   }
+  async function parseTrace(bytes, example = '') {
+    const data = TraceParser.parse(decode(bytes));
+    const seen = new Map();
+    for (const call of data.calls) {
+      call.nth = (seen.get(call.name) || 0) + 1;
+      seen.set(call.name,call.nth);
+    }
+    return {data,hash:await digest(bytes),example};
+  }
+  function requireDifferent(baseline,retest) {
+    if (baseline.hash === retest.hash || sameValue(baseline.data.calls,retest.data.calls)) {
+      throw new Error('This is the baseline file or an equivalent call history. Choose a different recorded trace.');
+    }
+  }
+  function showTrace(index,callIndex=0) {
+    side = index;
+    selected = callIndex;
+    part = 'result';
+    $('intro').hidden = $('help').hidden = true;
+    $('workspace').hidden = $('reset').hidden = false;
+    intake(false);
+    render();
+    $('title').scrollIntoView({block:'nearest'});
+  }
   function loadTrace(read, example = '') {
     return task(async () => {
-      const bytes = await read();
-      const data = TraceParser.parse(decode(bytes));
-      const hash = await digest(bytes);
-      const seen = new Map();
-      for (const call of data.calls) {
-        call.nth = (seen.get(call.name) || 0) + 1;
-        seen.set(call.name,call.nth);
-      }
-      if (locked && (hash === traces[0].hash || sameValue(data.calls,traces[0].data.calls))) {
-        throw new Error('This is the baseline file or an equivalent call history. Choose a different recorded trace.');
-      }
+      const trace = await parseTrace(await read(),example);
+      if (locked) requireDifferent(traces[0],trace);
       if (!locked) {
         const preset = example ? checks.plan(TraceParser.json(decode(await exampleBytes(example,'checks')))) : null;
         sample = example;
         rules = preset ? [...preset.checks] : [];
       }
-      side = locked ? 1 : 0;
-      traces[side] = {data,hash,example};
-      selected = sample && example ? data.calls.length - 1 : 0;
-      part = 'result';
-      $('intro').hidden = $('help').hidden = true;
-      $('workspace').hidden = $('reset').hidden = false;
-      intake(false);
-      render();
-      $('title').scrollIntoView({block:'nearest'});
+      const index = locked ? 1 : 0;
+      traces[index] = trace;
+      showTrace(index,sample && example ? trace.data.calls.length - 1 : 0);
+    });
+  }
+  async function readPlan(file) {
+    return checks.plan(TraceParser.json(decode(await readFile(file))));
+  }
+  function loadFiles(files) {
+    if (files.length===1) return loadTrace(()=>readFile(files[0]));
+    if (locked) return notice('Choose one retest file. The current checks stay locked.',true);
+    // File picker and drop order are not reliable indicators of baseline vs retest.
+    const byName = new Map(files.map(file=>[file.name.toLowerCase(),file]));
+    const required = ['baseline.json','checks.json','retest.json'];
+    if (files.length!==3 || !required.every(name=>byName.has(name))) {
+      return notice('Choose a single trace or select baseline.json, checks.json and retest.json together.',true);
+    }
+    async function readNamed(name,read) {
+      try { return await read(byName.get(name)); }
+      catch (error) {
+        if (error instanceof TypeError) throw error;
+        throw new Error(name + ' — ' + error.message);
+      }
+    }
+    return task(async ()=>{
+      // Validate every input before replacing any part of the review.
+      const readHistory = async file=>parseTrace(await readFile(file));
+      const fixed = await readNamed('checks.json',readPlan);
+      const baseline = await readNamed('baseline.json',readHistory);
+      const retest = await readNamed('retest.json',readHistory);
+      requireDifferent(baseline,retest);
+      planHash = await digest(encode(checks.serialize(fixed)));
+      locked = fixed;
+      rules = [...fixed.checks];
+      traces.splice(0,traces.length,baseline,retest);
+      showTrace(1);
     });
   }
   function getPlan() {
@@ -339,6 +383,14 @@
     const results = traces.map(t=>checks.run(t.data,locked));
     const [before,after] = results;
     const exceptions = locked.checks.map((_,n)=>results.some(result=>result.rows[n].status!=='MATCH'));
+    // Open the retest on the first exception with a recorded field to inspect.
+    if (after && side===1) {
+      const first = after.rows.findIndex((row,n)=>exceptions[n] && row.index!==null);
+      if (first>=0) {
+        selected = traces[1].data.calls.findIndex(c=>c.index===after.rows[first].index);
+        part = locked.checks[first].source;
+      }
+    }
     const issues = exceptions.filter(Boolean).length;
     const count = state => results.at(-1).rows.filter(r=>r.status===state).length;
     const improved = after && after.rows.filter((r,n)=>r.status==='MATCH' && before.rows[n].status==='MISMATCH').length;
@@ -432,11 +484,20 @@
     render();
   }
 
+  $('copy-capture').onclick = async ()=>{
+    try {
+      await navigator.clipboard.writeText($('capture-code').textContent);
+      $('capture-status').textContent = 'Copied.';
+    } catch {
+      window.getSelection().selectAllChildren($('capture-code'));
+      $('capture-status').textContent = 'Use Copy on the selected code.';
+    }
+  };
   $('choose').onclick = ()=>$('trace-file').click();
   $('trace-file').onchange = event=>{
-    const file=event.target.files[0];
+    const files=[...event.target.files];
     event.target.value='';
-    if (file) loadTrace(()=>readFile(file));
+    if (files.length) loadFiles(files);
   };
   // Prevent accidental navigation when a file is dropped outside the target.
   for (const key of ['dragover','drop']) document.addEventListener(key,event=>event.preventDefault());
@@ -444,9 +505,7 @@
   $('drop').ondragleave = ()=>$('drop').classList.remove('active');
   $('drop').ondrop = event=>{
     $('drop').classList.remove('active');
-    const files = [...event.dataTransfer.files];
-    if (files.length!==1) return notice('Drop exactly one JSON history at a time.',true);
-    loadTrace(()=>readFile(files[0]));
+    loadFiles([...event.dataTransfer.files]);
   };
   $('paste').onclick = ()=>$('paste-box').showModal();
   $('paste-box').onclose = ()=>{ $('pasted').value=''; };
@@ -458,16 +517,14 @@
   document.querySelectorAll('[data-cancel]').forEach(b=>{b.onclick=()=>b.closest('dialog').close();});
   for (const key of Object.keys(examples)) $(key).onclick = ()=>loadTrace(()=>exampleBytes(key,'before'),key);
   $('reset').onclick = ()=>location.reload();
-  $('cancel-import').onclick = ()=>intake(false);
+  $('cancel-import').onclick = ()=>{
+    intake(false);
+    notice();
+    $('compare').focus();
+  };
   $('sample-next').onclick = ()=>loadTrace(()=>exampleBytes(sample,'after'),sample);
   $('compare').onclick = ()=>{
-    if (traces[1]) {
-      traces.length=1;
-      side=0;
-      selected=0;
-      part='result';
-      render();
-    }
+    // Keep the current review until loadTrace validates its replacement.
     intake(true);
     $('choose').focus();
   };
@@ -502,7 +559,7 @@
     event.target.value='';
     if (!file) return;
     task(async ()=>{
-      const next = checks.plan(TraceParser.json(decode(await readFile(file))));
+      const next = await readPlan(file);
       if (rules.length && !confirm('Replace the current draft checks with this file?')) return;
       rules = [...next.checks];
       renderRules();

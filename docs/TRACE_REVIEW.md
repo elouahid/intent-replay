@@ -2,6 +2,12 @@
 
 Use **Review a trace** from the [local demo](../README.md#run-the-saved-replay-demonstration). The browser reads JSON on your device. No provider key, tool connection or model request is needed. You can also [run saved checks with Node.js](#automate-the-same-checks).
 
+## Reopen a saved comparison
+
+In **Choose trace**, select `baseline.json`, `checks.json` and `retest.json` together, or drop all three. The filenames assign the roles in any selection order. The viewer applies the saved checks to both histories and opens the first exception with a recorded retest field. Use **Show all checks** to inspect the controls. Verify the source fingerprints against the original run records. The filenames cannot prove when checks were agreed.
+
+For a new test, open the baseline alone, agree on the checks, then **Lock checks & run** and **Save checks** before capturing the retest. **Compare another trace** accepts a single retest with any filename. Canceling a replacement or choosing an invalid file keeps the current results and report.
+
 ## Try the support ticket
 
 1. Select **Ticket closed or still open?** Inspect `close_ticket #1` and `read_ticket #1`. The first tool reported `closed`. The read returned `open`.
@@ -19,7 +25,7 @@ The **withdrawal** example uses the final public request input histories in [the
 
 ## Bring your own history
 
-Export one history per run with the assistant function calls and returned tool outputs in order. Use a test environment and remove secrets and personal data before inspection. Keep call IDs consistent if anonymizing them. Do not concatenate successive full request snapshots.
+Export one history per run with the assistant function calls and returned tool outputs in order. Use a test environment and remove secrets and personal data before inspection. Keep call IDs consistent if anonymizing them. Do not concatenate successive full request snapshots. If you only have a chat screen, ask the agent owner to enable the export. The viewer cannot capture tool calls from the conversation alone.
 
 | Format | Accepted input |
 | --- | --- |
@@ -31,11 +37,16 @@ Export one history per run with the assistant function calls and returned tool o
 import json
 from pathlib import Path
 
-with Path("trace.json").open("x", encoding="utf-8", newline="\n") as file:
-    json.dump(result.to_input_list(), file, ensure_ascii=False, indent=2)
+def save_trace(result, filename):
+    history = [item for item in result.to_input_list()
+               if item.get("type") != "reasoning"]
+    with Path(filename).open("x", encoding="utf-8", newline="\n") as file:
+        json.dump(history, file, ensure_ascii=False, indent=2, allow_nan=False)
+
+save_trace(result, "baseline.json")
 ```
 
-Use a separate filename for the second run. A single model response, streaming deltas, provider dashboard exports, OpenTelemetry spans and tool types other than function tools are outside this importer.
+Copy this snippet from **How do I capture a trace?** and run it after the Python agent finishes. Use `retest.json` for the second run and a fresh directory for the next pair. The snippet skips reasoning items and refuses to overwrite existing files. Messages, tool arguments and results still need a privacy review. Event numbers refer to the exported array. A single model response, streaming deltas, provider dashboard exports, OpenTelemetry spans and tool types other than function tools are outside this importer.
 
 - Drop a file or paste JSON. Select the occurrence by tool name and number. Event numbers follow the supplied array, including user and assistant events. Parallel calls use their IDs to find the right output.
 - Choose **Result** or **Arguments**, then **+ Check** beside a field. Enter the agreed value. Text, numbers, booleans and null compare by exact type. **Use recorded value** is a shortcut when the observed value is already known to be correct.

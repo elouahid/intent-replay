@@ -37,7 +37,8 @@
         <button id="paste">Paste JSON</button>
         <button class="quiet" id="cancel-import" hidden>Cancel</button>
       </div>
-      <input type="file" id="trace-file" accept=".json,application/json" hidden>
+      <small id="pair-help">Have a saved comparison? Select or drop all three files together.<br><code>baseline.json</code> · <code>checks.json</code> · <code>retest.json</code></small>
+      <input type="file" id="trace-file" accept=".json,application/json" multiple hidden>
     </div>
     <aside id="examples">
       <p class="kicker">Try a recorded example</p>
@@ -48,9 +49,22 @@
   </section>
   <div id="help">
     <p class="privacy">Your trace stays in this tab. Tool data is visible on screen. Use a sanitized history. No uploads, model requests or tool execution.</p>
-    <details><summary>Which file should I use?</summary>
+    <details><summary>How do I capture a trace?</summary>
       <p>Choose one ordered history. For Chat Completions use the messages array with assistant function calls and tool results. For Responses use the input array with function calls and their outputs. The corresponding <code>messages</code> or <code>input</code> wrapper also works.</p>
-      <p>For OpenAI Agents SDK, save the result of <code>result.to_input_list()</code> as UTF-8 JSON. Include matching call IDs and outputs. A single model response, screenshot, streaming delta or dashboard span export is insufficient.</p>
+      <p>For the Python Agents SDK, run this after the agent finishes. It skips reasoning items. Review messages and tool data for secrets or personal information before sharing.</p>
+      <pre id="capture-code">import json
+from pathlib import Path
+
+def save_trace(result, filename):
+    history = [item for item in result.to_input_list()
+               if item.get("type") != "reasoning"]
+    with Path(filename).open("x", encoding="utf-8", newline="\n") as file:
+        json.dump(history, file, ensure_ascii=False, indent=2, allow_nan=False)
+
+save_trace(result, "baseline.json")</pre>
+      <button id="copy-capture" class="quiet">Copy Python snippet</button> <span id="capture-status" role="status"></span>
+      <p>Open <code>baseline.json</code> here. Choose the fields to check, lock the expectations and save <code>checks.json</code>. On the next agent run, change the filename to <code>retest.json</code>. Select all three files together to reopen the comparison with those checks locked.</p>
+      <p>Keep matching call IDs and outputs. A single model response, screenshot, streaming delta or dashboard span export is insufficient.</p>
       <a href="trace-examples/ticket-before.json" download>Download an example JSON</a>
     </details>
   </div>

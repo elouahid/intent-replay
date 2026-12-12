@@ -43,6 +43,8 @@ header .row{min-height:68px;gap:16px;padding:10px 0}
 #drop h2{font-size:1.5rem}
 #drop p{font-size:.92rem;margin:4px 0 20px}
 #drop .row{justify-content:center}
+#pair-help{margin-top:18px;color:var(--muted);line-height:1.65}
+#capture-code{background:#f4f7f4;border-radius:8px;padding:12px;white-space:pre;overflow-x:auto}
 #examples{align-self:center}
 .sample{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;margin:11px 0;padding:15px 17px;background:#fbfcfa;border-color:var(--line)}
 .sample strong{font-size:1rem}

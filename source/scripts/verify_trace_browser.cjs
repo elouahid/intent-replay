@@ -71,6 +71,13 @@ async function verify() {
     await id('choose').waitFor();
     await p.evaluate(()=>document.fonts.ready);
     await shot('start');
+    await p.locator('#help summary').click();
+    const snippet=await id('capture-code').innerText();
+    assert(snippet.includes('result.to_input_list()') && snippet.includes('!= "reasoning"'));
+    assert(fs.readFileSync(path.resolve(__dirname,'../../docs/TRACE_REVIEW.md'),'utf8').replace(/\r\n/g,'\n').includes(snippet));
+    await p.setViewportSize({width:320,height:840});
+    await shot('capture-mobile');
+    await p.setViewportSize({width:1280,height:850});
     const networkStart=requests.length;
     await upload('choose',example('before'));
     await id('run').waitFor();
@@ -108,6 +115,18 @@ async function verify() {
     const note=await download('download','review.md');
     const report=fs.readFileSync(note,'utf8');
     assert.doesNotMatch(report,/read_ticket|close_ticket|T-381|closed|call_|msg_/);
+    // Neither a rejected replacement nor cancel should discard a valid review.
+    await click('compare');
+    await upload('choose',example('before'));
+    await p.getByText(/This is the baseline file/).waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
+    assert.equal(await id('markdown').inputValue(),report);
+    await click('cancel-import');
+    assert(!await id('intake').isVisible());
+    assert(!await id('notice').isVisible());
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
+    assert(await id('summary').isVisible());
+    assert.equal(await id('markdown').inputValue(),report);
     for (const [side,expected] of [['before',1],['after',0]]) {
       const cli=spawnSync(process.execPath,[path.join(__dirname,'check_trace.cjs'),example(side),plan],{encoding:'utf8'});
       assert.equal(cli.status,expected);
@@ -129,6 +148,45 @@ async function verify() {
     assert.equal(await id('markdown').inputValue(),'');
     assert.equal(await id('total').innerText(),'4');
     assert.deepEqual(requests.slice(networkStart),[]);
+    // Reopen the same comparison using saved roles, independent of selection order.
+    await p.reload();
+    const traceFile=(name,source)=>({name,mimeType:'application/json',buffer:fs.readFileSync(source)});
+    const before=traceFile('baseline.json',example('before'));
+    const after=traceFile('retest.json',example('after'));
+    const savedPlan=traceFile('checks.json',plan);
+    const pairStart=requests.length;
+    await upload('choose',[before,after]);
+    await p.getByText(/select baseline.json, checks.json and retest.json/).waitFor();
+    await upload('choose',[after,before,traceFile('checks.json',example('after'))]);
+    await p.getByText(/checks.json — Choose an Intent Replay checks file/).waitFor();
+    assert(!await id('workspace').isVisible());
+    await upload('choose',[before,savedPlan,traceFile('retest.json',plan)]);
+    await p.getByText(/^retest.json — /).waitFor();
+    assert(!await id('workspace').isVisible());
+    await upload('choose',[before,savedPlan,traceFile('retest.json',example('before'))]);
+    await p.getByText(/This is the baseline file/).waitFor();
+    assert(!await id('workspace').isVisible());
+    await upload('choose',[after,savedPlan,before]);
+    await id('switch').waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
+    assert.match(await id('tool').innerText(),/read_ticket/);
+    assert(!await id('open-plan').isVisible());
+    await click('report');
+    assert.equal(await id('markdown').inputValue(),report);
+    assert.deepEqual(requests.slice(pairStart),[]);
+    await p.reload();
+    const triple=await p.evaluateHandle(files=>{
+      const dt=new DataTransfer();
+      for(const [name,text] of files) dt.items.add(new File([text],name,{type:'application/json'}));
+      return dt;
+    },[savedPlan,after,before].map(f=>[f.name,f.buffer.toString('utf8')]));
+    await id('drop').dispatchEvent('drop',{dataTransfer:triple});
+    await id('switch').waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
+    await click('compare');
+    await id('drop').dispatchEvent('drop',{dataTransfer:triple});
+    await p.getByText(/Choose one retest file/).waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
     await p.reload();
     await upload('choose',example('after'));
     await upload('open-plan',plan);
@@ -196,7 +254,7 @@ async function verify() {
         for(const modified of [wrong,[trace[0],trace[3],trace[4],trace[1],trace[2],trace[5]]]){
           await click('compare');
           await paste(JSON.stringify(modified));
-          await id('switch').waitFor();
+          await id('intake').waitFor({state:'hidden'});
           assert.deepEqual(await statuses(),['MISMATCH','MISMATCH']);
         }
       }
