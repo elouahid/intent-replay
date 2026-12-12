@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Capture a trace · Intent Replay</title>
+  <link rel="icon" href="assets/replay.svg">
+  <link rel="stylesheet" href="traces.css">
+  <link rel="stylesheet" href="capture.css">
+  <script defer src="trace-capture.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+  <a class="brand" href="/"><span aria-hidden="true">↻</span>Intent Replay</a>
+  <span class="section">Trace capture</span>
+  <a class="local" href="traces.html">Open a trace or browser recording ↗</a>
+</div></header>
+<main class="wrap" id="desk">
+  <div id="intro">
+    <p class="kicker">Live agent · Local test data</p>
+    <h1>Capture a tool run</h1>
+    <p class="lead">Run the agent, inspect its evidence and compare the fix with the same six checks.</p>
+  </div>
+  <div class="capture-grid">
+    <section class="card scenario">
+      <div class="row split"><span class="kicker">Support desk</span><span class="pill" id="provider">Checking setup…</span></div>
+      <h2>Did the ticket stay closed?</h2>
+      <blockquote id="prompt">Close ticket T-381 and verify its saved status.</blockquote>
+      <div class="step"><b>1</b><div><strong>Capture the baseline</strong><p>The test tool reports success but omits the database commit. Look for a second read.</p></div></div>
+      <div class="step"><b>2</b><div><strong>Verify the correction</strong><p>Start a separate retest from the result. Only the commit behavior changes.</p></div></div>
+      <div class="dispatch">
+        <div class="row"><button type="button" id="start-live" class="primary" disabled>Run baseline with Meta</button><span class="note" id="budget"></span></div>
+        <p class="note" id="usage"></p>
+        <p id="progress" role="status" hidden></p>
+      </div>
+    </section>
+    <aside class="card guide">
+      <div class="row"><svg width="19" height="21" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="9" width="16" height="11" rx="2"/><path d="M5 9V6a5 5 0 0 1 10 0v3M10 13v3"/></svg><h2>Locked before the run</h2></div>
+      <ul>
+        <li>The close result says <strong>closed</strong>.</li>
+        <li>A new read returns <strong>closed</strong>.</li>
+        <li>Both requests and the read result identify <strong>T-381</strong> (three checks).</li>
+        <li>Close, then read. No extra calls.</li>
+      </ul>
+      <p>Meta chooses the tools. A separate SQLite read verifies the stored ticket. The agent’s reply is shown alongside the recorded checks.</p>
+      <p class="note">Only this fictional case is sent to Meta. Evidence stays on this computer. Opening a saved result makes no model request.</p>
+    </aside>
+  </div>
+  <section id="shelf">
+    <div class="row split"><h2>Saved captures</h2><button class="quiet" id="refresh">Refresh</button></div>
+    <div class="card" id="recent" aria-live="polite">Checking local history…</div>
+  </section>
+  <footer>Testing another app? <a href="traces.html#recording">Extract tool calls from a browser recording</a>. Only tool data the app sends to the browser is available.</footer>
+</main>
+</body>
+</html>

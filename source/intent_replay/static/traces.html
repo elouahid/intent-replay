@@ -9,7 +9,10 @@
   <link rel="icon" href="assets/replay.svg">
   <link rel="preload" href="assets/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="traces.css">
+  <link rel="stylesheet" href="capture.css">
   <script defer src="trace-parser.js"></script>
+  <script defer src="trace-recording.js"></script>
+  <script defer src="trace-capture.js"></script>
   <script defer src="trace-checks.js"></script>
   <script defer src="traces.js"></script>
 </head>
@@ -17,7 +20,8 @@
 <header><div class="wrap row">
   <a class="brand" href="/"><span aria-hidden="true">↻</span>Intent Replay</a>
   <span class="section">Trace review</span>
-  <span class="local"><i></i> In this tab only</span>
+  <span class="local" id="local-mode"><i></i> In this tab only</span>
+  <a id="desk-link" hidden href="capture.html">All captures</a>
   <button id="reset" class="quiet" hidden>Start over</button>
 </div></header>
 <main class="wrap">
@@ -27,6 +31,21 @@
     <p class="lead">Inspect recorded tool calls, pick fields to check, then compare a second trace against the same expectations.</p>
   </div>
   <p id="notice" role="status" tabindex="-1" hidden></p>
+  <div id="capture-link" class="row split">
+    <span><strong>No trace file yet?</strong> Record the ticket agent locally with Meta.</span>
+    <a href="http://127.0.0.1:8063/" id="open-desk">Open capture desk ↗</a>
+  </div>
+  <section id="watch" class="card" aria-labelledby="watch-title" hidden>
+    <h2 id="watch-title">Record a test session</h2>
+    <p>Open your test app in an isolated browser. We check JSON responses from the selected origin in that tab only. Other tabs stay private.</p>
+    <label for="watch-url">Test app URL</label>
+    <div class="row">
+      <input id="watch-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://staging.example.com/chat" aria-describedby="watch-note">
+      <button id="watch-start" class="primary">Start recording</button>
+    </div>
+    <p class="note" id="watch-note">Use an authorized app and test data only. Keep secrets out of the URL. Downloads are disabled in the test window. Save selected evidence from this reviewer.</p>
+    <p id="watch-error" role="alert" hidden></p>
+  </section>
   <section id="intake" class="card" aria-labelledby="upload-title">
     <div id="drop">
       <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"><path d="M20 26V6m-8 8 8-8 8 8M6 24v6q0 4 4 4h20q4 0 4-4v-6"/></svg>
@@ -35,6 +54,7 @@
       <div class="row">
         <button class="primary" id="choose">Choose trace</button>
         <button id="paste">Paste JSON</button>
+        <button id="recording">Browser recording</button>
         <button class="quiet" id="cancel-import" hidden>Cancel</button>
       </div>
       <small id="pair-help">Have a saved comparison? Select or drop all three files together.<br><code>baseline.json</code> · <code>checks.json</code> · <code>retest.json</code></small>
@@ -78,6 +98,17 @@ save_trace(result, "baseline.json")</pre>
       </div>
     </div>
     <p id="sample-note" hidden></p>
+    <section id="recorded" hidden class="card">
+      <div class="row split"><h2 id="origin-model"></h2><span class="note">Recorded agent · Local ticket fixture</span></div>
+      <div id="facts" class="facts"></div>
+      <div id="capture-actions" class="row capture-actions"></div>
+      <div class="dispatch" id="retest-action" hidden>
+        <div class="row"><button id="start-live" class="primary" disabled>Run corrected tool with Meta</button><span class="note" id="budget"></span></div>
+        <p class="note">New ticket database, same prompt and checks. This version commits the change.</p>
+        <p id="usage" class="note"></p>
+        <p id="progress" role="status" hidden></p>
+      </div>
+    </section>
     <div id="sources" class="row"></div>
     <p id="warning" hidden></p>
     <section id="results" class="card" aria-label="Recorded check results" hidden>
@@ -137,8 +168,28 @@ save_trace(result, "baseline.json")</pre>
       <p>Exit 0 for match, 1 for mismatch, 2 for missing evidence or invalid input.</p>
     </details>
   </section>
-  <footer>Read-only trace inspection · Recorded tool results cannot establish a real-world change, factual accuracy or human approval.</footer>
+  <footer>Recorded tool results alone cannot establish a real-world change, factual accuracy or human approval.</footer>
 </main>
+<dialog id="watch-box" aria-labelledby="watch-state">
+  <h2 id="watch-state">Opening test app…</h2>
+  <p id="watch-status" role="status"></p>
+  <div class="row">
+    <button id="watch-stop" class="primary">Stop recording</button>
+    <button id="watch-cancel">Cancel</button>
+  </div>
+  <p id="watch-hint" class="note" hidden>Snapshots may overlap. Choose one to inspect. This closes the test tab if recording is active.</p>
+  <div id="watch-snapshots"></div>
+</dialog>
+<dialog id="recording-box" aria-labelledby="recording-title">
+  <h2 id="recording-title">Capture from a browser recording</h2>
+  <p>Use an authorized test app with fictional data. In Chrome or Edge, open Developer Tools → Network. Clear the log, perform one task, then export a sanitized HAR with content.</p>
+  <p>Choose that file here. We look for JSON tool histories in individual requests and responses. Server-only tools and streaming text are unavailable.</p>
+  <p class="note">A HAR may contain secrets even after sanitization. Keep it private. This tab extracts calls and results locally. Tool values and IDs may still be sensitive.</p>
+  <input type="file" id="har-file" accept=".har" hidden>
+  <div class="row"><button id="read-har" class="primary">Choose HAR</button><button data-cancel>Cancel</button><span class="note">Up to 16 MiB</span></div>
+  <p id="har-status" role="status"></p>
+  <div id="snapshots"></div>
+</dialog>
 <dialog id="paste-box" aria-labelledby="paste-title">
   <h2 id="paste-title">Paste a JSON history</h2>
   <p>Use one complete array or a supported wrapper. The text clears after import or cancellation.</p>

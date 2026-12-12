@@ -2,6 +2,8 @@
 
 Use **Review a trace** from the [local demo](../README.md#run-the-saved-replay-demonstration). The browser reads JSON on your device. No provider key, tool connection or model request is needed. You can also [run saved checks with Node.js](#automate-the-same-checks).
 
+No export yet? [Record a test app, open a browser recording, or run the live Meta ticket case](TRACE_CAPTURE.md). The built-in ticket example below remains available offline.
+
 ## Reopen a saved comparison
 
 In **Choose trace**, select `baseline.json`, `checks.json` and `retest.json` together, or drop all three. The filenames assign the roles in any selection order. The viewer applies the saved checks to both histories and opens the first exception with a recorded retest field. Use **Show all checks** to inspect the controls. Verify the source fingerprints against the original run records. The filenames cannot prove when checks were agreed.
@@ -25,7 +27,7 @@ The **withdrawal** example uses the final public request input histories in [the
 
 ## Bring your own history
 
-Export one history per run with the assistant function calls and returned tool outputs in order. Use a test environment and remove secrets and personal data before inspection. Keep call IDs consistent if anonymizing them. Do not concatenate successive full request snapshots. If you only have a chat screen, ask the agent owner to enable the export. The viewer cannot capture tool calls from the conversation alone.
+Export one history per run with the assistant function calls and returned tool outputs in order. Use a test environment and remove secrets and personal data before inspection. Keep call IDs consistent if anonymizing them. Do not concatenate successive full request snapshots. If the browser only receives chat text, the agent owner will need to provide a tool-history export.
 
 | Format | Accepted input |
 | --- | --- |

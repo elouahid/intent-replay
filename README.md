@@ -2,6 +2,12 @@
 
 Intent Replay helps QA engineers investigate the gap between what an agent reports and what its tools record. [Check your own trace](docs/TRACE_REVIEW.md), [replay a controlled booking change](#run-the-saved-replay-demonstration) or [review a run in the QA room](#add-the-optional-switch-qa-room).
 
+## Capture a trace without changing the agent
+
+Choose [the desktop recorder](docs/TRACE_CAPTURE.md#record-a-test-app) for an authorized app that returns tool histories to its browser. Enter the test URL, perform one task, and choose a captured response. Build checks visually and use **Compare another trace** for a fresh session. The recorder cannot see tools kept solely on a backend.
+
+To practice end to end, [start the capture desk](docs/TRACE_CAPTURE.md#run-the-meta-ticket-case). It runs a real Meta agent against fictional local tickets. **Run baseline with Meta** captures one history and evaluates six frozen checks. **Run corrected tool with Meta** captures the retest separately. Each live run uses Meta credits. Saved reviews and file imports use none.
+
 ## Review your own agent trace
 
 Start the [local demo](#run-the-saved-replay-demonstration) and select **Review a trace**. The [trace review page](http://127.0.0.1:8052/static/traces.html) accepts Chat Completions messages and Responses input histories, including OpenAI Agents SDK `to_input_list()` exports. Imported files stay in the tab. No model key is required.

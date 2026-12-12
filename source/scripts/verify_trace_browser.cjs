@@ -25,7 +25,11 @@ async function verify() {
          (!url.pathname.startsWith('/static/') && !['/demo','/api/live-proposal/status','/api/benchmark/workflow','/api/benchmark/replay-history'].includes(url.pathname))){
         errors.push('Unexpected outbound request');return route.abort();
       }
-      requests.push(url.pathname);
+      // Full Chromium can request the static favicon after reload has resolved.
+      // Continue counting all app requests, including fetch/XHR to an icon URL.
+      if (url.pathname!=='/static/assets/replay.svg' || !['image','other'].includes(req.resourceType())) {
+        requests.push(url.pathname);
+      }
       return route.continue();
     });
     const p=await ctx.newPage();
@@ -46,7 +50,7 @@ async function verify() {
     };
     const download = async (name,filename)=>{
       const waiting=p.waitForEvent('download');
-      await click(name);
+      await (typeof name==='string' ? id(name) : name).click();
       const file=path.join(dir,filename);
       await (await waiting).saveAs(file);
       return file;
@@ -192,6 +196,63 @@ async function verify() {
     await upload('open-plan',plan);
     await click('run');
     assert.deepEqual(await statuses(),['MATCH']);
+    // A recording may expose only chat text or multiple overlapping histories.
+    // Inspect one chosen snapshot without sending even the selected events.
+    await p.reload();
+    const harStart=requests.length;
+    const har=entries=>({name:'session.har',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({log:{version:'1.2',entries}}))});
+    const harInput=input=>({request:{url:'https://private.invalid/',headers:[{name:'cookie',value:'HAR_PRIVATE'}],
+      postData:{text:JSON.stringify({input})}}});
+    const baselineEvents=JSON.parse(before.buffer.toString('utf8'));
+    const retestEvents=JSON.parse(after.buffer.toString('utf8'));
+    const partial=harInput(baselineEvents.slice(0,2));
+    const full=harInput([{type:'reasoning',encrypted_content:'HAR_PRIVATE'},...baselineEvents]);
+    const retestEntry={response:{content:{text:JSON.stringify(retestEvents)}}};
+    const snapshot=name=>id('snapshots').getByRole('button',{name});
+    await click('recording');
+    await upload('read-har',har([harInput([{role:'user',content:'HAR_PRIVATE'}])]));
+    await id('har-status').filter({hasText:/No supported tool history/}).waitFor();
+    assert.equal(await id('snapshots').locator('button').count(),0);
+    await upload('read-har',har([partial,full,retestEntry]));
+    await snapshot(/Entry 3 .* response/).waitFor();
+    assert.equal(await id('snapshots').locator('button').count(),3);
+    assert(!await id('workspace').isVisible());
+    assert.doesNotMatch(await id('recording-box').innerText(),/HAR_PRIVATE|private\.invalid|T-381|read_ticket/);
+    await snapshot(/Entry 2 .* request/).click();
+    await id('run').waitFor();
+    assert.match(await id('sources').innerText(),/2 calls .* 4 events/);
+    const projected=await download(button('HAR entry 2 · request · Save baseline JSON'),'har-baseline.json');
+    const projectedText=fs.readFileSync(projected,'utf8');
+    assert.doesNotMatch(projectedText,/HAR_PRIVATE|private\.invalid|cookie|Close ticket|reasoning|assistant|readback/);
+    const events=JSON.parse(projectedText);
+    assert.deepEqual(events.map(e=>e.call_id),baselineEvents.slice(1,5).map(e=>e.call_id));
+    assert.equal(events[3].output,baselineEvents[4].output);
+    await upload('open-plan',plan);
+    await click('run');
+    assert.deepEqual(await statuses(),['MISMATCH']);
+    await click('compare');await click('recording');
+    await upload('read-har',har([retestEntry]));
+    await snapshot(/Entry 1 .* response/).click();
+    await id('switch').waitFor();
+    assert.deepEqual(await statuses(),['MISMATCH','MATCH']);
+    await click('report');
+    const harReport=await id('markdown').inputValue();
+    assert(harReport.includes(digest(plan)) && harReport.includes(digest(projected)));
+    assert.match(harReport,/Baseline uses HAR entry 2 \(request\)/);
+    assert.match(harReport,/Retest uses HAR entry 1 \(response\)/);
+    await click('compare');await click('recording');
+    await upload('read-har',har([partial]));
+    await snapshot(/1 missing/).waitFor();
+    await id('recording-box').getByRole('button',{name:'Cancel'}).click();
+    await id('snapshots').locator('button').waitFor({state:'detached'});
+    assert.equal(await id('markdown').inputValue(),harReport);
+    await click('recording');
+    await upload('read-har',har([partial]));
+    await snapshot(/1 missing/).click();
+    await id('intake').waitFor({state:'hidden'});
+    assert.deepEqual(await statuses(),['MISMATCH','INCOMPLETE']);
+    assert.deepEqual(requests.slice(harStart),[]);
     await p.reload();
     await paste('{"input":[{"type":"function_call","name":"foo","call_id":"x","arguments":"{}"}]}');
     await click('add-count');await id('expected').fill('1');await click('apply');await click('run');

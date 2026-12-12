@@ -45,6 +45,23 @@ header .row{min-height:68px;gap:16px;padding:10px 0}
 #drop .row{justify-content:center}
 #pair-help{margin-top:18px;color:var(--muted);line-height:1.65}
 #capture-code{background:#f4f7f4;border-radius:8px;padding:12px;white-space:pre;overflow-x:auto}
+#capture-link{margin:0 0 20px;font-size:.94rem;color:var(--muted)}
+#capture-link strong{color:var(--ink)}
+#capture-link a,#desk-link{font-size:.92rem;font-weight:600}
+#recording-box{width:min(600px,94vw)}
+#watch{margin-bottom:16px;border-top:3px solid var(--green)}
+#watch p{margin-top:8px}
+#watch label{display:block;font-weight:600;margin:16px 0 6px}
+#watch-url{flex:1 1 260px}
+#watch-error{color:var(--red)}
+#watch-state.active::before{content:'';display:inline-block;width:10px;height:10px;background:var(--red);border-radius:50%;margin-right:9px}
+#watch-snapshots{max-height:36vh;overflow:auto}
+#watch-snapshots button{display:block;overflow-wrap:anywhere}
+#watch-snapshots button small{margin-top:4px}
+#snapshots button{width:100%;text-align:left;margin:4px 0}
+#snapshots{max-height:35vh;overflow:auto}
+#sources button{font-size:.8rem;padding:3px 8px}
+#har-status{color:var(--ink);font-weight:600}
 #examples{align-self:center}
 .sample{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;margin:11px 0;padding:15px 17px;background:#fbfcfa;border-color:var(--line)}
 .sample strong{font-size:1rem}

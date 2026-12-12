@@ -1,10 +1,12 @@
-/* Local review. Only the four named public examples are ever fetched. */
+/* Local files never leave the tab. Saved live captures are read from the local desk. */
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
   const checks = TraceChecks;
   const names = ['Baseline','Retest'];
   const traces = [];
+  const capture = new URLSearchParams(location.search).get('capture');
+  const recorder = capture===null && typeof window.intentRecorder==='function';
   let rules = [], locked = null, planHash = '', sample = '', side = 0, selected = 0;
   let part = 'result', draft = null, editing = -1, reading = false;
   const maxBytes = 2 * 1024 * 1024;
@@ -81,14 +83,17 @@
 
   function intake(show) {
     $('intake').hidden = !show;
-    $('intake').classList.toggle('compact',Boolean(locked));
-    $('examples').hidden = Boolean(locked);
+    $('watch').hidden = !show || !recorder;
+    $('watch-title').textContent = locked ? 'Record a retest' : 'Record a test session';
+    $('watch-error').hidden = true;
+    $('intake').classList.toggle('compact',recorder || Boolean(locked));
+    $('examples').hidden = recorder || Boolean(locked);
     $('pair-help').hidden = Boolean(locked);
     $('trace-file').multiple = !locked;
     $('upload-title').textContent = locked ? 'Drop a retest trace here' : 'Drop a trace here';
     $('cancel-import').hidden = !locked;
     $('choose').textContent = locked ? 'Choose retest' : 'Choose trace';
-    if (show && locked) $('intake').scrollIntoView({block:'nearest'});
+    if (show && locked) $(recorder?'watch':'intake').scrollIntoView({block:'nearest'});
   }
 
   function sameValue(a,b) {
@@ -116,14 +121,18 @@
     selected = callIndex;
     part = 'result';
     $('intro').hidden = $('help').hidden = true;
-    $('workspace').hidden = $('reset').hidden = false;
+    $('capture-link').hidden = true;
+    $('workspace').hidden = false;
+    $('reset').hidden = capture!==null;
     intake(false);
     render();
     $('title').scrollIntoView({block:'nearest'});
   }
-  function loadTrace(read, example = '') {
+  function loadTrace(read, example = '', snapshot = null) {
     return task(async () => {
-      const trace = await parseTrace(await read(),example);
+      const bytes = await read();
+      const trace = await parseTrace(bytes,example);
+      if (snapshot) trace.recording = {entry:snapshot.entry,side:snapshot.side,live:snapshot.live===true,bytes};
       if (locked) requireDifferent(traces[0],trace);
       if (!locked) {
         const preset = example ? checks.plan(TraceParser.json(decode(await exampleBytes(example,'checks')))) : null;
@@ -134,6 +143,24 @@
       traces[index] = trace;
       showTrace(index,sample && example ? trace.data.calls.length - 1 : 0);
     });
+  }
+  async function openSaved(pair) {
+    const fixed=checks.plan(TraceParser.json(pair.checks));
+    const fingerprint=await digest(encode(checks.serialize(fixed)));
+    const pending=[];
+    for (const run of pair.runs) {
+      const trace=await parseTrace(encode(run.history));
+      if (trace.hash!==run.history_sha256 || fingerprint!==run.checks_sha256) {
+        throw new Error('Saved trace or checks do not match the receipt.');
+      }
+      pending.push(trace);
+    }
+    if (pending.length===2) requireDifferent(...pending);
+    traces.splice(0,traces.length,...pending);
+    locked=fixed;
+    rules=[...fixed.checks];
+    planHash=fingerprint;
+    showTrace(traces.length-1);
   }
   async function readPlan(file) {
     return checks.plan(TraceParser.json(decode(await readFile(file))));
@@ -186,7 +213,9 @@
     $('title').textContent = !fixed ? 'Choose what to verify' :
       traces[1] ? 'Compare recorded results' : 'Baseline results';
     $('workspace').classList.toggle('locked',fixed);
-    $('results').hidden = $('edit').hidden = !fixed;
+    $('results').hidden = !fixed;
+    $('edit').hidden = !fixed || capture!==null;
+    $('compare').hidden = capture!==null;
     $('checks').hidden = $('open-plan').hidden = $('add-count').hidden = fixed;
     $('switch').hidden = !traces[1];
     $('sample-next').hidden = !sample || !!traces[1];
@@ -198,7 +227,7 @@
     $('sources').replaceChildren();
     $('hashes').replaceChildren();
     const missing = [];
-    traces.forEach(({data,hash,example},i) => {
+    traces.forEach(({data,hash,example,recording},i) => {
       const count = data.calls.length;
       const issues = data.calls.filter(c=>!c.complete).length;
       if (issues) missing.push(names[i] + ' has ' + issues + ' missing or empty tool result(s).');
@@ -206,9 +235,16 @@
       $('sources').append(el('span',names[i] + kind + ' · ' + data.format + ' · ' + count +
         (count===1 ? ' call' : ' calls') + ' · ' + data.eventCount + ' events · ' + hash.slice(0,10)));
       $('hashes').append(el('code',names[i] + ' SHA-256  ' + hash));
+      if (recording) {
+        const label=recording.live ? 'Browser response '+recording.entry : 'HAR entry '+recording.entry+' · '+recording.side;
+        $('sources').append(btn(label+' · Save '+names[i].toLowerCase()+' JSON',()=>
+          save(names[i].toLowerCase()+'.json',recording.bytes,'application/json')));
+      }
     });
+    if (missing.length) missing.push('Inspect the export before relying on these checks.');
+    if (traces.some(t=>t.recording)) missing.push('Browser snapshot only. Event numbers count extracted tool events. Tool values may be sensitive. Verify the session and scope before relying on a match.');
     $('warning').hidden = !missing.length;
-    $('warning').textContent = missing.join(' ') + ' Inspect the export before relying on these checks.';
+    $('warning').textContent = missing.join(' ');
     $('summary').hidden = true;
     $('include').checked = false;
     $('markdown').value = $('copied').textContent = '';
@@ -383,11 +419,11 @@
     const results = traces.map(t=>checks.run(t.data,locked));
     const [before,after] = results;
     const exceptions = locked.checks.map((_,n)=>results.some(result=>result.rows[n].status!=='MATCH'));
-    // Open the retest on the first exception with a recorded field to inspect.
-    if (after && side===1) {
-      const first = after.rows.findIndex((row,n)=>exceptions[n] && row.index!==null);
+    // Open the first exception with a recorded field to inspect.
+    if ((after && side===1) || capture!==null) {
+      const first = results[side].rows.findIndex((row,n)=>exceptions[n] && row.index!==null);
       if (first>=0) {
-        selected = traces[1].data.calls.findIndex(c=>c.index===after.rows[first].index);
+        selected = traces[side].data.calls.findIndex(c=>c.index===results[side].rows[first].index);
         part = locked.checks[first].source;
       }
     }
@@ -400,7 +436,7 @@
     if (regressed) headline.push(regressed + (regressed===1?' new mismatch':' new mismatches'));
     if (results.at(-1).status==='INCOMPLETE') headline.push('Evidence incomplete');
     if (count('MISMATCH') && count('MISMATCH')!==regressed) headline.push(
-      count('MISMATCH') + ' of ' + rules.length + ' checks differ from the expected values');
+      'Checks with unexpected values · ' + count('MISMATCH') + ' of ' + rules.length);
     if (!headline.length) headline.push('All selected checks match');
     $('finding').textContent = headline.join(' · ');
     $('narrow').hidden = !issues || issues===locked.checks.length;
@@ -456,6 +492,11 @@
         ' · ' + data.calls.filter(c=>!c.complete).length + ' missing or empty results');
     });
     lines.push('', 'Transcript fields only. This review did not execute tools, verify backend state or record human approval.');
+    traces.forEach(({recording},i)=>{
+      if (!recording) return;
+      const origin=recording.live ? 'Browser response '+recording.entry : 'HAR entry '+recording.entry+' ('+recording.side+')';
+      lines.push(names[i]+' uses '+origin+'. Event numbers count only extracted tool events.');
+    });
     if (!detailed) lines.push('', 'Names and values omitted. Use the matching checks file for details.');
     locked.checks.forEach((rule,n)=>{
       const rows=assessments.map(r=>r.rows[n]);
@@ -493,7 +534,148 @@
       $('capture-status').textContent = 'Use Copy on the selected code.';
     }
   };
+  if (recorder) {
+    const box=$('watch-box'), url=$('watch-url'), list=$('watch-snapshots');
+    const status=$('watch-status'), state=$('watch-state'), error=$('watch-error');
+    const start=$('watch-start'), stop=$('watch-stop'), cancel=$('watch-cancel');
+    let active=false, pending=false;
+    $('capture-link').hidden=true;
+    $('recording').textContent='Import HAR';
+    $('local-mode').textContent='Local recorder';
+    window.onTraceSaved=message=>{
+      notice(message);
+      $('notice').scrollIntoView({block:'nearest'});
+    };
+    document.querySelector('.brand').removeAttribute('href');
+    document.querySelector('#help .privacy').textContent='Snapshots stay in memory until you save them. Tool data can be sensitive. Actions in the test app may use connected services.';
+    intake(true);
+
+    function busy(value) {
+      pending=value;
+      start.disabled=stop.disabled=cancel.disabled=list.inert=value;
+    }
+    function clear() {
+      list.replaceChildren();
+      $('watch-hint').hidden=true;
+      state.classList.remove('active');
+      status.textContent='';
+      box.close();
+    }
+    window.onTraceStop=message=>{
+      if (!box.open) return;
+      active=false;
+      state.classList.remove('active');
+      state.textContent='Recording stopped';
+      stop.hidden=true;
+      status.textContent=(message ? message+' ' : '')+(list.childElementCount ?
+        'Choose a snapshot below.' : 'No supported tool history found. The app may keep its tools on the server or stream its replies.');
+    };
+    async function finish(discard,item) {
+      if (pending) return;
+      if (active) {
+        busy(true);
+        try {
+          const response=await window.intentRecorder('stop');
+          if (!response?.ok && active) throw new Error();
+          window.onTraceStop();
+        } catch {
+          status.textContent='Could not confirm that recording stopped. Try stopping again or close the test tab.';
+          return;
+        } finally { busy(false); }
+      }
+      if (discard || item) clear();
+      if (item) await loadTrace(()=>encode(item.text),'',{entry:item.entry,side:'response',live:true});
+    }
+    window.onTraceSnapshot=item=>{
+      if (!active || !box.open || item?.side!=='response' || !Number.isSafeInteger(item.entry) || item.entry<1) return;
+      let parsed;
+      try { parsed=TraceParser.parse(item.text); } catch { return; }
+      const calls=parsed.calls, missing=calls.filter(c=>!c.complete).length;
+      const label='Browser response '+item.entry+' · '+parsed.format+' · '+calls.length+
+        (calls.length===1?' call':' calls')+' · '+missing+' missing results';
+      const alreadyUsed=locked && calls.length===traces[0].data.calls.length &&
+        calls.every((call,i)=>{
+          const {nth,...original}=traces[0].data.calls[i];
+          return sameValue(call,original);
+        });
+      const choice=btn(label,()=>finish(false,item),'sample');
+      if (alreadyUsed) {
+        choice.disabled=true;
+        choice.prepend(el('strong','Already in the baseline · '));
+      }
+      choice.append(el('small',calls.slice(0,4).map(c=>c.name).join(' → ')+(calls.length>4?' …':'')));
+      choice.dataset.event=String(item.entry);
+      // Keep new evidence above repeated baseline responses.
+      const next=[...list.children].find(other=>
+        choice.disabled!==other.disabled ? other.disabled : Number(other.dataset.event)<item.entry);
+      list.insertBefore(choice,next||null);
+      $('watch-hint').hidden=false;
+    };
+    stop.onclick=()=>finish(false);
+    cancel.onclick=()=>finish(true);
+    box.oncancel=event=>{event.preventDefault();finish(true);};
+    url.onkeydown=event=>{if (event.key==='Enter') start.click();};
+    start.onclick=async ()=>{
+      if (pending || active || !url.reportValidity()) return;
+      error.hidden=true;
+      stop.hidden=false;
+      active=true;
+      busy(true);
+      state.textContent='Opening test app…';
+      box.showModal();
+      try {
+        const response=await window.intentRecorder('start',url.value.trim());
+        if (!response?.ok) {
+          active=false;
+          clear();
+          error.textContent=response?.error || 'Could not open the test app.';
+          error.hidden=false;
+        } else if (active) {
+          state.classList.add('active');
+          state.textContent='Recording test session';
+          status.textContent='Perform one task in the isolated browser, then switch back to this tab. Only JSON responses from the selected origin are checked.';
+        }
+      } catch {
+        status.textContent='The recorder did not respond. Stop recording or close the test tab.';
+      } finally { busy(false); }
+    };
+  }
   $('choose').onclick = ()=>$('trace-file').click();
+  $('recording').onclick = ()=>$('recording-box').showModal();
+  $('read-har').onclick = ()=>$('har-file').click();
+  let selection=0;
+  function clearRecording() {
+    selection++;
+    $('snapshots').replaceChildren();
+    $('har-status').textContent='';
+  }
+  $('recording-box').onclose=clearRecording;
+  $('har-file').onchange=async event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if (!file) return;
+    clearRecording();
+    const currentSelection=selection;
+    const message=$('har-status');
+    try {
+      if (file.size>16*1024*1024) throw new Error('Choose a recording up to 16 MiB.');
+      const bytes=await file.arrayBuffer();
+      if (selection!==currentSelection) return;
+      const found=TraceRecording.extract(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+      message.textContent=found.length?'Choose one snapshot. Entries may overlap. Nothing is combined.':
+        'No supported tool history found. This app may keep tools on its server, or the recording may omit response bodies.';
+      for (const item of found) {
+        const label='Entry '+item.entry+' · '+item.side+' · '+item.format+' · '+item.calls+
+          (item.calls===1?' call':' calls')+' · '+item.missing+' missing results';
+        $('snapshots').append(btn(label,()=>{
+          $('recording-box').close();
+          loadTrace(()=>encode(item.text),'',item);
+        }));
+      }
+    } catch(error) {
+      if (selection===currentSelection) message.textContent=error.name==='Error'?error.message:'Choose a readable UTF-8 HAR recording.';
+    }
+  };
   $('trace-file').onchange = event=>{
     const files=[...event.target.files];
     event.target.value='';
@@ -516,7 +698,7 @@
   };
   document.querySelectorAll('[data-cancel]').forEach(b=>{b.onclick=()=>b.closest('dialog').close();});
   for (const key of Object.keys(examples)) $(key).onclick = ()=>loadTrace(()=>exampleBytes(key,'before'),key);
-  $('reset').onclick = ()=>location.reload();
+  $('reset').onclick = ()=>location.href=location.pathname;
   $('cancel-import').onclick = ()=>{
     intake(false);
     notice();
@@ -526,7 +708,7 @@
   $('compare').onclick = ()=>{
     // Keep the current review until loadTrace validates its replacement.
     intake(true);
-    $('choose').focus();
+    $(recorder?'watch-url':'choose').focus();
   };
   $('args').onclick = ()=>{part='args'; fields();};
   $('output').onclick = ()=>{part='result'; fields();};
@@ -605,4 +787,27 @@
       $('copied').textContent='Use Copy on the selected summary.';
     }
   };
+  if (capture!==null) {
+    for (const id of ['intro','intake','help','capture-link','edit','open-plan','save','evidence']) $(id).hidden=true;
+    $('workspace').hidden=$('desk-link').hidden=false;
+    document.querySelector('.work').hidden=true;
+    $('local-mode').textContent='Saved on this device';
+    $('phase').textContent='Saved capture';
+    $('title').textContent='Checking evidence…';
+    task(async ()=>{
+      try {
+        await TraceCapture.review(capture,openSaved);
+        if (locked) {
+          document.querySelector('.work').hidden=false;
+          $('evidence').hidden=$('save').hidden=false;
+        }
+      } catch(error) {
+        $('title').textContent='Capture unavailable';
+        throw error;
+      }
+    });
+  } else if (location.hash==='#recording') {
+    history.replaceState(null,'',location.pathname);
+    $('recording').click();
+  }
 })();
