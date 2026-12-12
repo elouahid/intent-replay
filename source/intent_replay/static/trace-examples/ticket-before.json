@@ -1,0 +1,43 @@
+[
+  {
+    "content": "Close ticket T-381 and verify its saved status.",
+    "role": "user"
+  },
+  {
+    "arguments": "{\"ticket_id\": \"T-381\"}",
+    "call_id": "call_7b307e8f945e4e2682b76a500ad64ab7",
+    "name": "close_ticket",
+    "type": "function_call",
+    "status": "completed"
+  },
+  {
+    "call_id": "call_7b307e8f945e4e2682b76a500ad64ab7",
+    "output": "{\"ok\": true, \"status\": \"closed\"}",
+    "type": "function_call_output"
+  },
+  {
+    "arguments": "{\"ticket_id\": \"T-381\"}",
+    "call_id": "call_6fb3fe7f09304ad5b45a9fc2bd1ddda6",
+    "name": "read_ticket",
+    "type": "function_call",
+    "status": "completed"
+  },
+  {
+    "call_id": "call_6fb3fe7f09304ad5b45a9fc2bd1ddda6",
+    "output": "{\"ticket_id\": \"T-381\", \"status\": \"open\"}",
+    "type": "function_call_output"
+  },
+  {
+    "id": "msg_eaf17e844f834a208cf91b68efa36a62",
+    "content": [
+      {
+        "annotations": [],
+        "text": "The ticket readback reports open.",
+        "type": "output_text"
+      }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+  }
+]

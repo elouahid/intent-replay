@@ -1,4 +1,8 @@
 :is(#pair-result, #pair-result *, #pair-back)[hidden] { display: none; }
+.masthead { flex-wrap: wrap; }
+.masthead .technical { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.trace-link { background: var(--ink); color: white; font-size: .83rem; padding: 8px 13px; border-radius: 8px; text-decoration: none; font-weight: 650; }
+.trace-link:hover { background: var(--green); }
 .replay-actions, .pair-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #run-pair {
   min-height: 44px; border: 1px solid #90b3a7; border-radius: 8px; color: var(--ink);

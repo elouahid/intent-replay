@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Trace review · Intent Replay</title>
+  <link rel="icon" href="assets/replay.svg">
+  <link rel="preload" href="assets/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="traces.css">
+  <script defer src="trace-parser.js"></script>
+  <script defer src="trace-checks.js"></script>
+  <script defer src="traces.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+  <a class="brand" href="/"><span aria-hidden="true">↻</span>Intent Replay</a>
+  <span class="section">Trace review</span>
+  <span class="local"><i></i> In this tab only</span>
+  <button id="reset" class="quiet" hidden>Start over</button>
+</div></header>
+<main class="wrap">
+  <div id="intro">
+    <p class="kicker">Agent trace review</p>
+    <h1>Did the tool do what you expected?</h1>
+    <p class="lead">Inspect recorded tool calls, pick fields to check, then compare a second trace against the same expectations.</p>
+  </div>
+  <p id="notice" role="status" tabindex="-1" hidden></p>
+  <section id="intake" class="card" aria-labelledby="upload-title">
+    <div id="drop">
+      <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"><path d="M20 26V6m-8 8 8-8 8 8M6 24v6q0 4 4 4h20q4 0 4-4v-6"/></svg>
+      <h2 id="upload-title">Drop a trace here</h2>
+      <p>Chat Completions or Responses history · JSON up to 2 MiB</p>
+      <div class="row">
+        <button class="primary" id="choose">Choose trace</button>
+        <button id="paste">Paste JSON</button>
+        <button class="quiet" id="cancel-import" hidden>Cancel</button>
+      </div>
+      <input type="file" id="trace-file" accept=".json,application/json" hidden>
+    </div>
+    <aside id="examples">
+      <p class="kicker">Try a recorded example</p>
+      <button id="ticket" class="sample"><span><strong>Ticket closed or still open?</strong><small>Agents SDK · 2 calls · SQLite tools</small></span><b aria-hidden="true">→</b></button>
+      <button id="booking" class="sample"><span><strong>Was the withdrawal honored?</strong><small>Recorded Meta history · 3 calls</small></span><b aria-hidden="true">→</b></button>
+      <p>Both examples use fictional data and include checks you can edit before comparing.</p>
+    </aside>
+  </section>
+  <div id="help">
+    <p class="privacy">Your trace stays in this tab. Tool data is visible on screen. Use a sanitized history. No uploads, model requests or tool execution.</p>
+    <details><summary>Which file should I use?</summary>
+      <p>Choose one ordered history. For Chat Completions use the messages array with assistant function calls and tool results. For Responses use the input array with function calls and their outputs. The corresponding <code>messages</code> or <code>input</code> wrapper also works.</p>
+      <p>For OpenAI Agents SDK, save the result of <code>result.to_input_list()</code> as UTF-8 JSON. Include matching call IDs and outputs. A single model response, screenshot, streaming delta or dashboard span export is insufficient.</p>
+      <a href="trace-examples/ticket-before.json" download>Download an example JSON</a>
+    </details>
+  </div>
+  <section id="workspace" hidden>
+    <div class="top row">
+      <div><p class="kicker" id="phase">Build checks</p><h1 id="title" tabindex="-1">Choose what to verify</h1></div>
+      <div class="row actions">
+        <button id="open-plan">Load checks</button><input id="plan-file" type="file" accept=".json,application/json" hidden>
+        <button id="edit" hidden>Edit checks</button>
+        <button id="save" disabled>Save checks</button>
+      </div>
+    </div>
+    <p id="sample-note" hidden></p>
+    <div id="sources" class="row"></div>
+    <p id="warning" hidden></p>
+    <section id="results" class="card" aria-label="Recorded check results" hidden>
+      <div class="row split" id="triage">
+        <p id="finding"></p><button id="narrow">Show exceptions only</button>
+      </div>
+      <div id="scores"></div>
+      <div id="outcomes"></div>
+      <p class="note">Event numbers follow transcript order. Checks only cover supplied fields and calls. A match cannot establish backend state.</p>
+      <div class="row tools">
+        <button class="primary" id="compare">Compare another trace</button>
+        <button id="sample-next" hidden>Load recorded fix</button>
+        <button id="report">Prepare QA summary</button>
+      </div>
+      <div id="summary" hidden>
+        <h3>QA summary</h3>
+        <p>Review before sharing. The default omits prompts, filenames, tool names, field names and values.</p>
+        <label class="confirm"><input type="checkbox" id="include"> Include tool names, selected fields and expected and observed values</label>
+        <textarea id="markdown" readonly spellcheck="false" rows="7" aria-label="QA summary Markdown"></textarea>
+        <div class="row"><button id="copy">Copy summary</button><button id="download">Download Markdown</button><span id="copied" role="status"></span></div>
+      </div>
+    </section>
+    <div class="work">
+      <section class="card inspector">
+        <div class="row split">
+          <h2>Tool calls</h2>
+          <div id="switch" class="row" hidden><button id="base">Baseline</button><button id="candidate">Retest</button></div>
+        </div>
+        <div class="columns">
+          <div id="calls" aria-label="Tool calls in recorded order"></div>
+          <div class="fields">
+            <div class="row split"><h3 id="tool"></h3><button id="add-count" class="quiet">Check count</button></div>
+            <p id="ref" class="note"></p>
+            <div class="row tabs">
+              <button id="output">Result</button><button id="args">Arguments</button>
+            </div>
+            <input id="filter" type="search" placeholder="Find a field…" aria-label="Filter field names" autocomplete="off" hidden>
+            <div id="field-list"></div>
+            <p class="note" id="hint"></p>
+          </div>
+        </div>
+      </section>
+      <section class="card checks" id="checks">
+        <div class="row split"><h2>Expected behavior</h2><span class="number" id="total"></span></div>
+        <div id="planned"></div>
+        <button id="count" class="quiet">+ Add a call count or forbid a tool</button>
+        <button id="order" class="quiet">+ Require this exact tool sequence</button>
+        <button class="primary" id="run" disabled>Lock checks &amp; run</button>
+        <p class="note">Lock the expectations before adding a retest. Editing them clears both assessments.</p>
+      </section>
+    </div>
+    <details id="evidence"><summary>Source fingerprints and automation</summary>
+      <div id="hashes"></div>
+      <p>Save checks to reuse them. The file includes the selected tool names, fields and expected values. Keep it private if sensitive.</p>
+      <p>From the repository root with Node.js 20+, substitute your own filenames.</p>
+      <pre>node source/scripts/check_trace.cjs trace.json checks.json</pre>
+      <p>Exit 0 for match, 1 for mismatch, 2 for missing evidence or invalid input.</p>
+    </details>
+  </section>
+  <footer>Read-only trace inspection · Recorded tool results cannot establish a real-world change, factual accuracy or human approval.</footer>
+</main>
+<dialog id="paste-box" aria-labelledby="paste-title">
+  <h2 id="paste-title">Paste a JSON history</h2>
+  <p>Use one complete array or a supported wrapper. The text clears after import or cancellation.</p>
+  <textarea id="pasted" rows="9" spellcheck="false" autocomplete="off" aria-label="JSON history"></textarea>
+  <div class="row end"><button data-cancel>Cancel</button><button class="primary" id="import">Inspect trace</button></div>
+</dialog>
+<dialog id="rule-box" aria-labelledby="rule-title">
+  <h2 id="rule-title">Add a check</h2>
+  <p id="selection"></p>
+  <div id="count-controls">
+    <label for="name">Exact tool name</label><input id="name" list="names" autocomplete="off" maxlength="128">
+    <datalist id="names"></datalist>
+    <p class="note">Set the count to 0 to forbid a tool in this transcript.</p>
+  </div>
+  <label id="label" for="expected">Expected value</label>
+  <div class="row entry">
+    <select id="type" aria-label="Expected value type"><option value="string">Text</option><option value="number">Number</option><option value="boolean">Boolean</option><option value="null">Null</option></select>
+    <textarea id="expected" autocomplete="off" maxlength="2048" spellcheck="false" rows="2"></textarea>
+    <select id="boolean" aria-label="Expected boolean"><option value="true">true</option><option value="false">false</option></select>
+  </div>
+  <div class="row split">
+    <label id="empty-wrap" class="confirm"><input id="empty" type="checkbox"> Expect empty text</label>
+    <button class="quiet" id="observed">Use recorded value</button>
+  </div>
+  <p class="note" id="rule-note"></p>
+  <p id="rule-error" role="alert"></p>
+  <div class="row end"><button data-cancel>Cancel</button><button class="primary" id="apply">Add check</button></div>
+</dialog>
+</body></html>

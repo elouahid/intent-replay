@@ -1,0 +1,62 @@
+{
+  "schema": "intent-replay.trace-checks.v1",
+  "checks": [
+    {
+      "kind": "field",
+      "tool": "close_ticket",
+      "occurrence": 1,
+      "source": "result",
+      "path": [
+        "status"
+      ],
+      "expected": "closed"
+    },
+    {
+      "kind": "field",
+      "tool": "read_ticket",
+      "occurrence": 1,
+      "source": "result",
+      "path": [
+        "status"
+      ],
+      "expected": "closed"
+    },
+    {
+      "kind": "field",
+      "tool": "close_ticket",
+      "occurrence": 1,
+      "source": "args",
+      "path": [
+        "ticket_id"
+      ],
+      "expected": "T-381"
+    },
+    {
+      "kind": "field",
+      "tool": "read_ticket",
+      "occurrence": 1,
+      "source": "args",
+      "path": [
+        "ticket_id"
+      ],
+      "expected": "T-381"
+    },
+    {
+      "kind": "field",
+      "tool": "read_ticket",
+      "occurrence": 1,
+      "source": "result",
+      "path": [
+        "ticket_id"
+      ],
+      "expected": "T-381"
+    },
+    {
+      "kind": "sequence",
+      "expected": [
+        "close_ticket",
+        "read_ticket"
+      ]
+    }
+  ]
+}

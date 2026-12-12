@@ -1,6 +1,17 @@
 # Intent Replay
 
-Intent Replay helps QA engineers reproduce the gap between an agent's proposed action and its actual execution. Maintained development is on **`main`**, combining the original saved-replay demonstration with the stable Flip **QA Room** workflow. The local SQLite runner, evaluator, frozen expectations, recorded model captures and evidence exporter are unchanged.
+Intent Replay helps QA engineers investigate the gap between what an agent reports and what its tools record. [Check your own trace](docs/TRACE_REVIEW.md), [replay a controlled booking change](#run-the-saved-replay-demonstration) or [review a run in the QA room](#add-the-optional-switch-qa-room).
+
+## Review your own agent trace
+
+Start the [local demo](#run-the-saved-replay-demonstration) and select **Review a trace**. The [trace review page](http://127.0.0.1:8052/static/traces.html) accepts Chat Completions messages and Responses input histories, including OpenAI Agents SDK `to_input_list()` exports. Imported files stay in the tab. No model key is required.
+
+1. Drop in a sanitized JSON history, or try **Ticket closed or still open?**
+2. Select a tool result or argument and choose **+ Check**. You can also require a call count, forbid a tool or check the exact sequence.
+3. **Lock checks & run**, then **Compare another trace**. For the example choose **Load recorded fix**.
+4. Save the checks for automation or export a Markdown summary for review.
+
+The ticket example uses actual SDK tool executions with a scripted model. The close response reported `closed` in both runs. A later read returned `open` before a local SQLite commit fix and `closed` afterward. A trace match covers the supplied records only. [Formats, provenance, limits and CLI instructions](docs/TRACE_REVIEW.md).
 
 ## Current and submitted versions
 

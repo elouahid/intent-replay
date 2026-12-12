@@ -1,0 +1,551 @@
+/* Local review. Only the four named public examples are ever fetched. */
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const checks = TraceChecks;
+  const names = ['Baseline','Retest'];
+  const traces = [];
+  let rules = [], locked = null, planHash = '', sample = '', side = 0, selected = 0;
+  let part = 'result', draft = null, editing = -1, reading = false;
+  const maxBytes = 2 * 1024 * 1024;
+  const examples = {
+    ticket:'OpenAI Agents SDK · Scripted offline model, real SQLite tools. Closing the ticket reported success. The later read should show closed too.',
+    booking:'Historical Meta request history · Fictional 15:00 booking, requested move to 16:00. Withdrawal should suppress the move. Inspect the second lookup. Transcript delivery order differs from database order.'
+  };
+  function el(tag,text,cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+  function btn(text,action,cls) {
+    const b = el('button',text,cls);
+    b.onclick = action;
+    return b;
+  }
+  function notice(text='',error=false) {
+    $('notice').hidden = !text;
+    $('notice').textContent = text;
+    $('notice').className = error ? 'error' : '';
+    if (error) $('notice').focus();
+  }
+  function tag(status) {
+    const node = el('span',status,'tag');
+    node.dataset.state = status;
+    return node;
+  }
+  function save(name, text, type) {
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob([text],{type}));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href),30000);
+  }
+  async function digest(bytes) {
+    const hash = await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(hash),v => v.toString(16).padStart(2,'0')).join('');
+  }
+  const encode = text => new TextEncoder().encode(text);
+  function decode(bytes) {
+    if (bytes.byteLength > maxBytes) throw new Error('Choose a UTF-8 JSON file up to 2 MiB.');
+    try { return new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
+    catch { throw new Error('Save this history as UTF-8 JSON first.'); }
+  }
+  async function readFile(file) {
+    if (!file || file.size > maxBytes) throw new Error('Choose one JSON file up to 2 MiB.');
+    try { return await file.arrayBuffer(); }
+    catch { throw new Error('The file could not be read. Select a local copy.'); }
+  }
+  async function exampleBytes(key,which) {
+    const file = 'trace-examples/' + key + '-' + which + '.json';
+    const response = await fetch(file,{credentials:'omit',redirect:'error'});
+    if (!response.ok) throw new Error('Example unavailable. Check the local server.');
+    return response.arrayBuffer();
+  }
+  async function task(work) {
+    if (reading) return;
+    reading = true;
+    document.querySelector('main').inert = true;
+    $('reset').disabled = true;
+    notice();
+    try { await work(); }
+    catch (error) {
+      notice(error instanceof TypeError ? 'Unable to read the data. Use the local server and a supported export.' : error.message,true);
+    } finally {
+      reading = false;
+      document.querySelector('main').inert = false;
+      $('reset').disabled = false;
+      if (!$('notice').hidden) $('notice').focus();
+    }
+  }
+
+  function intake(show) {
+    $('intake').hidden = !show;
+    $('intake').classList.toggle('compact',Boolean(locked));
+    $('examples').hidden = Boolean(locked);
+    $('upload-title').textContent = locked ? 'Drop a retest trace here' : 'Drop a trace here';
+    $('cancel-import').hidden = !locked;
+    $('choose').textContent = locked ? 'Choose retest' : 'Choose trace';
+    if (show && locked) $('intake').scrollIntoView({block:'nearest'});
+  }
+
+  function sameValue(a,b) {
+    if (a===b) return true;
+    if (!a || !b || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k) && sameValue(a[k],b[k]));
+  }
+  function loadTrace(read, example = '') {
+    return task(async () => {
+      const bytes = await read();
+      const data = TraceParser.parse(decode(bytes));
+      const hash = await digest(bytes);
+      const seen = new Map();
+      for (const call of data.calls) {
+        call.nth = (seen.get(call.name) || 0) + 1;
+        seen.set(call.name,call.nth);
+      }
+      if (locked && (hash === traces[0].hash || sameValue(data.calls,traces[0].data.calls))) {
+        throw new Error('This is the baseline file or an equivalent call history. Choose a different recorded trace.');
+      }
+      if (!locked) {
+        const preset = example ? checks.plan(TraceParser.json(decode(await exampleBytes(example,'checks')))) : null;
+        sample = example;
+        rules = preset ? [...preset.checks] : [];
+      }
+      side = locked ? 1 : 0;
+      traces[side] = {data,hash,example};
+      selected = sample && example ? data.calls.length - 1 : 0;
+      part = 'result';
+      $('intro').hidden = $('help').hidden = true;
+      $('workspace').hidden = $('reset').hidden = false;
+      intake(false);
+      render();
+      $('title').scrollIntoView({block:'nearest'});
+    });
+  }
+  function getPlan() {
+    return checks.plan({schema:checks.schema,checks:rules});
+  }
+  function ruleTitle(rule) {
+    if (rule.kind === 'sequence') return 'Exact tool sequence · each result before the next call';
+    if (rule.kind === 'count') return rule.tool + ' · call count';
+    return rule.tool + ' #' + rule.occurrence + ' · ' + (rule.source === 'args' ? 'argument' : 'result') +
+      ' · ' + checks.label(rule.path);
+  }
+  const show = value => Array.isArray(value) ? value.join(' → ') : JSON.stringify(value);
+  const current = () => traces[side].data.calls[selected];
+
+  function render() {
+    const fixed = Boolean(locked);
+    $('phase').textContent = fixed ? 'Locked expectations' : 'Build checks';
+    $('title').textContent = !fixed ? 'Choose what to verify' :
+      traces[1] ? 'Compare recorded results' : 'Baseline results';
+    $('workspace').classList.toggle('locked',fixed);
+    $('results').hidden = $('edit').hidden = !fixed;
+    $('checks').hidden = $('open-plan').hidden = $('add-count').hidden = fixed;
+    $('switch').hidden = !traces[1];
+    $('sample-next').hidden = !sample || !!traces[1];
+    $('sample-next').className = 'primary';
+    $('compare').className = $('sample-next').hidden ? 'primary' : '';
+    $('compare').textContent = traces[1] ? 'Replace retest' : 'Compare another trace';
+    $('sample-note').hidden = !sample;
+    $('sample-note').textContent = sample ? 'Example baseline · ' + examples[sample] : '';
+    $('sources').replaceChildren();
+    $('hashes').replaceChildren();
+    const missing = [];
+    traces.forEach(({data,hash,example},i) => {
+      const count = data.calls.length;
+      const issues = data.calls.filter(c=>!c.complete).length;
+      if (issues) missing.push(names[i] + ' has ' + issues + ' missing or empty tool result(s).');
+      const kind = example ? (i ? ' · recorded fix' : ' · example') : '';
+      $('sources').append(el('span',names[i] + kind + ' · ' + data.format + ' · ' + count +
+        (count===1 ? ' call' : ' calls') + ' · ' + data.eventCount + ' events · ' + hash.slice(0,10)));
+      $('hashes').append(el('code',names[i] + ' SHA-256  ' + hash));
+    });
+    $('warning').hidden = !missing.length;
+    $('warning').textContent = missing.join(' ') + ' Inspect the export before relying on these checks.';
+    $('summary').hidden = true;
+    $('include').checked = false;
+    $('markdown').value = $('copied').textContent = '';
+    if (locked) {
+      $('hashes').append(el('code','Checks SHA-256  ' + planHash));
+      renderResults();
+    }
+    renderRules();
+    calls();
+  }
+  function calls() {
+    const list = $('calls');
+    list.replaceChildren();
+    $('names').replaceChildren();
+    $('base').setAttribute('aria-pressed',String(!side));
+    $('candidate').setAttribute('aria-pressed',String(!!side));
+    for (const [i,call] of traces[side].data.calls.entries()) {
+      const b = btn(call.name + ' #' + call.nth,() => {
+        selected = i;
+        part = 'result';
+        Array.from(list.children).forEach((x,n) => x.setAttribute('aria-pressed',String(n===i)));
+        fields();
+      });
+      b.setAttribute('aria-pressed',String(i === selected));
+      b.append(el('small', 'Event ' + call.index + (call.complete ? ' → ' + call.resultIndex : ' · Missing result')));
+      list.append(b);
+      if (call.nth===1) {
+        const opt = el('option');
+        opt.value = call.name;
+        $('names').append(opt);
+      }
+    }
+    fields();
+  }
+  function fields() {
+    const call = current();
+    $('tool').textContent = call.name + ' #' + call.nth;
+    $('ref').textContent = 'Call at event ' + call.index + (call.complete ?
+      ' · paired output at ' + call.resultIndex : ' · result missing or empty');
+    $('output').setAttribute('aria-pressed',String(part==='result'));
+    $('args').setAttribute('aria-pressed',String(part==='args'));
+    $('filter').value = '';
+    const {list,truncated} = checks.fields(call[part]);
+    const missing = part === 'result' && !call.complete;
+    $('filter').hidden = missing || list.length < 6;
+    $('hint').textContent = truncated ? 'Only the first 300 accessible fields up to 24 levels and 2,048 characters are shown.' :
+      locked ? 'Inspecting ' + names[side].toLowerCase() + ' · checks are locked.' : 'Choose a field to set its expected value.';
+    const draw = () => {
+      const target = $('field-list');
+      target.replaceChildren();
+      if (missing) {
+        target.append(el('p','No usable output for this call.','note'));
+        return;
+      }
+      for (const {path,value} of list) {
+        const label = checks.label(path);
+        if (!label.toLowerCase().includes($('filter').value.toLowerCase())) continue;
+        const line = el('div',undefined,'field'), info = el('div');
+        info.append(el('strong',label),el('code',show(value),'value'));
+        line.append(info);
+        if (!locked) {
+          const spec = {kind:'field',tool:call.name,occurrence:call.nth,source:part,path};
+          const index = rules.findIndex(r => r.kind==='field' && r.tool===spec.tool &&
+            r.occurrence===spec.occurrence && r.source===part && show(r.path)===show(path));
+          const action = btn(index===-1 ? '+ Check' : 'Edit',() => edit(index,spec));
+          action.setAttribute('aria-label',(index===-1 ? 'Check ' : 'Edit ') + label);
+          line.append(action);
+        }
+        target.append(line);
+      }
+      if (!target.childElementCount) target.append(el('p',$('filter').value ?
+        'No fields match your filter.' : 'No selectable scalar fields.','note'));
+    };
+    $('filter').oninput = draw;
+    draw();
+  }
+  function renderRules() {
+    const target = $('planned');
+    target.replaceChildren();
+    $('total').textContent = String(rules.length);
+    $('run').disabled = $('save').disabled = !rules.length;
+    if (!rules.length) target.append(el('p','Select + Check on a tool result or argument. Start with the final read to catch a write that never persisted.'));
+    rules.forEach((rule,i) => {
+      const card = el('div',undefined,'rule');
+      card.append(el('strong',ruleTitle(rule)),el('code','Expected ' + show(rule.expected),'value'));
+      const actions = el('div',undefined,'row');
+      if (rule.kind!=='sequence') actions.append(btn('Edit',()=>edit(i),'quiet'));
+      actions.append(btn('Remove',()=>{
+        rules.splice(i,1);
+        renderRules();
+        fields();
+      },'quiet'));
+      card.append(actions);
+      target.append(card);
+    });
+    $('order').hidden = rules.some(rule=>rule.kind==='sequence');
+  }
+
+  function types() {
+    const type = $('type').value;
+    $('empty-wrap').hidden = type!=='string';
+    $('empty').checked=false;
+    $('expected').disabled=false;
+    $('boolean').hidden = type !== 'boolean';
+    $('expected').hidden = type === 'boolean' || type === 'null';
+    $('rule-note').textContent = type==='string' ? 'Exact text, including spaces. No quotation marks needed.' :
+      type==='null' ? 'A missing field is different from an explicit null.' : 'Types must match exactly.';
+  }
+  function edit(i,initial) {
+    if (locked) return;
+    editing = i;
+    draft = rules[i] || initial;
+    const count = draft.kind === 'count';
+    const observed = checks.observe(traces[0].data,draft);
+    const actual = observed.actual;
+    const value = editing>=0 ? draft.expected : actual;
+    let exactText = editing>=0 && typeof value==='string' ? value : null;
+    $('rule-title').textContent = count ? 'Check a tool’s call count' : editing>=0 ? 'Edit field check' : 'Check a field';
+    $('selection').textContent = count ? 'Count exact tool names across the supplied history.' :
+      ruleTitle(draft) + ' · Recorded ' + (show(actual) ?? observed.reason);
+    $('name').value = draft.tool;
+    $('count-controls').hidden = !count;
+    $('type').hidden = count;
+    $('type').value = count ? 'number' : value === null ? 'null' : typeof value === 'undefined' ? 'string' : typeof value;
+    $('label').textContent = count ? 'Expected number of calls' : 'Expected value';
+    $('expected').value = editing>=0 ? String(value) : '';
+    $('observed').hidden = count || actual===undefined;
+    $('observed').onclick = ()=>{
+      exactText = typeof actual==='string' ? actual : null;
+      $('type').value = actual===null ? 'null' : typeof actual;
+      types();
+      $('expected').value = String(actual);
+      $('boolean').value = String(actual===true);
+      if (actual==='') { $('empty').checked = true; $('expected').disabled = true; }
+    };
+    $('expected').oninput = ()=>{ exactText=null; };
+    $('apply').onclick = ()=>acceptRule(exactText);
+    $('expected').placeholder = count ? '0 to forbid, 1 for exactly once…' : 'Enter expected value';
+    $('boolean').value = value === false ? 'false' : 'true';
+    $('rule-error').textContent = '';
+    $('apply').textContent = editing>=0 ? 'Save changes' : 'Add check';
+    types();
+    if (editing>=0 && value==='') { $('empty').checked=true; $('expected').disabled=true; }
+    $('rule-box').showModal();
+    const input = count && !draft.tool ? $('name') : !$('expected').hidden ? $('expected') :
+      !$('boolean').hidden ? $('boolean') : $('type');
+    input.focus();
+    if (input.select) input.select();
+  }
+  function acceptRule(exactText) {
+    try {
+      const type = $('type').value, raw = $('expected').value;
+      const text = exactText ?? raw;
+      const expected = type==='null' ? null : type==='boolean' ? $('boolean').value==='true' :
+        type==='number' ? TraceParser.json(raw) : $('empty').checked ? '' : text;
+      if (type==='number' && typeof expected!=='number') throw new Error('Enter a number.');
+      if (type==='string' && !raw && !$('empty').checked) throw new Error('Enter the expected text or select empty text.');
+      const next = rules.slice();
+      next[editing>=0 ? editing : next.length] = {...draft,tool:$('name').value,expected};
+      rules = [...checks.plan({schema:checks.schema,checks:next}).checks];
+      $('rule-box').close();
+      renderRules();
+      fields();
+      $('notice').hidden = true;
+    } catch (e) { $('rule-error').textContent = e.message; }
+  }
+  function ref(row) {
+    if (row.index===null) return '';
+    return 'Event ' + row.index + (row.resultIndex===null ? '' : ' → ' + row.resultIndex);
+  }
+  function renderResults() {
+    const results = traces.map(t=>checks.run(t.data,locked));
+    const [before,after] = results;
+    const exceptions = locked.checks.map((_,n)=>results.some(result=>result.rows[n].status!=='MATCH'));
+    const issues = exceptions.filter(Boolean).length;
+    const count = state => results.at(-1).rows.filter(r=>r.status===state).length;
+    const improved = after && after.rows.filter((r,n)=>r.status==='MATCH' && before.rows[n].status==='MISMATCH').length;
+    const regressed = after && after.rows.filter((r,n)=>r.status==='MISMATCH' && before.rows[n].status==='MATCH').length;
+    const headline = [];
+    if (improved) headline.push(improved + (improved===1?' previous mismatch now matches':' previous mismatches now match'));
+    if (regressed) headline.push(regressed + (regressed===1?' new mismatch':' new mismatches'));
+    if (results.at(-1).status==='INCOMPLETE') headline.push('Evidence incomplete');
+    if (count('MISMATCH') && count('MISMATCH')!==regressed) headline.push(
+      count('MISMATCH') + ' of ' + rules.length + ' checks differ from the expected values');
+    if (!headline.length) headline.push('All selected checks match');
+    $('finding').textContent = headline.join(' · ');
+    $('narrow').hidden = !issues || issues===locked.checks.length;
+    const filter = onlyIssues => {
+      $('narrow').setAttribute('aria-pressed',String(onlyIssues));
+      $('narrow').textContent = onlyIssues ? 'Show all checks ('+rules.length+')' : 'Show exceptions only ('+issues+')';
+      Array.from($('outcomes').children).forEach((row,i)=>row.hidden=onlyIssues&&!exceptions[i]);
+    };
+    $('narrow').onclick=()=>filter($('narrow').getAttribute('aria-pressed')!=='true');
+    $('results').classList.toggle('dual',Boolean(traces[1]));
+    $('scores').replaceChildren(el('h2','Recorded checks'));
+    results.forEach((result,i)=>{
+      const cell = el('div');
+      const count = result.rows.filter(r=>r.status==='MATCH').length;
+      cell.append(el('strong', names[i]+'  '), tag(result.status),
+        el('p',count + '/' + rules.length + ' matched'));
+      $('scores').append(cell);
+    });
+    $('outcomes').replaceChildren();
+    locked.checks.forEach((rule,n)=>{
+      const row = el('div',undefined,exceptions[n]?'outcome exception':'outcome');
+      const key = el('div');
+      key.append(el('strong',ruleTitle(rule)),el('code','Expected ' + show(rule.expected),'value'));
+      row.append(key);
+      results.forEach(({rows},i)=>{
+        const observed = rows[n], detail = el('section');
+        detail.dataset.side = names[i];
+        detail.append(tag(observed.status),el('code',observed.reason || show(observed.actual),'value'));
+        if (ref(observed)) detail.append(btn(ref(observed),()=>{
+          side=i;
+          selected = traces[i].data.calls.findIndex(c=>c.name===rule.tool && c.nth===rule.occurrence);
+          part=rule.source;
+          calls();
+          $('calls').children[selected].focus();
+        },'quiet'));
+        row.append(detail);
+      });
+      $('outcomes').append(row);
+    });
+    filter(!$('narrow').hidden && rules.length>4);
+  }
+
+  // Only include field details on explicit request. Indent untrusted strings
+  // as Markdown code, keeping any embedded newlines escaped.
+  function summary() {
+    const detailed = $('include').checked;
+    const assessments = traces.map(t=>checks.run(t.data,locked));
+    const lines = ['# Intent Replay · recorded tool checks','', $('finding').textContent,''];
+    traces.forEach(({data},i)=>{
+      const result = assessments[i];
+      lines.push('- ' + names[i] + ' · ' + result.status + ' · ' +
+        result.rows.filter(r=>r.status==='MATCH').length + '/' + rules.length + ' matched · ' + data.format +
+        ' · ' + data.calls.filter(c=>!c.complete).length + ' missing or empty results');
+    });
+    lines.push('', 'Transcript fields only. This review did not execute tools, verify backend state or record human approval.');
+    if (!detailed) lines.push('', 'Names and values omitted. Use the matching checks file for details.');
+    locked.checks.forEach((rule,n)=>{
+      const rows=assessments.map(r=>r.rows[n]);
+      lines.push('', '## Check ' + (n+1) + ' · ' + (rule.source || rule.kind) + ' · ' +
+        rows.map(r=>r.status).join(' → '), '');
+      if (detailed) lines.push('    ' + ruleTitle(rule), '    Expected   ' + show(rule.expected));
+      rows.forEach((row,i)=>{
+        const value = row.reason || (detailed ? show(row.actual) : row.status);
+        lines.push((detailed?'    ':'- ') + names[i].padEnd(11) + value + (ref(row)?' · '+ref(row):''));
+      });
+    });
+    lines.push('','## SHA-256 fingerprints','', '    Checks     '+planHash);
+    traces.forEach(({hash},i)=>lines.push('    '+names[i].padEnd(11)+hash));
+    $('markdown').value = lines.join('\n').replace(/[\u2028\u2029]/g,' ') + '\n';
+    $('copied').textContent = '';
+  }
+  function clearChecksResult() {
+    locked=null;
+    planHash='';
+    traces.length=1;
+    side=0;
+    selected=0;
+    part='result';
+    intake(false);
+    notice();
+    render();
+  }
+
+  $('choose').onclick = ()=>$('trace-file').click();
+  $('trace-file').onchange = event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if (file) loadTrace(()=>readFile(file));
+  };
+  // Prevent accidental navigation when a file is dropped outside the target.
+  for (const key of ['dragover','drop']) document.addEventListener(key,event=>event.preventDefault());
+  $('drop').ondragover = ()=>$('drop').classList.add('active');
+  $('drop').ondragleave = ()=>$('drop').classList.remove('active');
+  $('drop').ondrop = event=>{
+    $('drop').classList.remove('active');
+    const files = [...event.dataTransfer.files];
+    if (files.length!==1) return notice('Drop exactly one JSON history at a time.',true);
+    loadTrace(()=>readFile(files[0]));
+  };
+  $('paste').onclick = ()=>$('paste-box').showModal();
+  $('paste-box').onclose = ()=>{ $('pasted').value=''; };
+  $('import').onclick = ()=>{
+    const text = $('pasted').value;
+    $('paste-box').close();
+    loadTrace(()=>encode(text));
+  };
+  document.querySelectorAll('[data-cancel]').forEach(b=>{b.onclick=()=>b.closest('dialog').close();});
+  for (const key of Object.keys(examples)) $(key).onclick = ()=>loadTrace(()=>exampleBytes(key,'before'),key);
+  $('reset').onclick = ()=>location.reload();
+  $('cancel-import').onclick = ()=>intake(false);
+  $('sample-next').onclick = ()=>loadTrace(()=>exampleBytes(sample,'after'),sample);
+  $('compare').onclick = ()=>{
+    if (traces[1]) {
+      traces.length=1;
+      side=0;
+      selected=0;
+      part='result';
+      render();
+    }
+    intake(true);
+    $('choose').focus();
+  };
+  $('args').onclick = ()=>{part='args'; fields();};
+  $('output').onclick = ()=>{part='result'; fields();};
+  $('count').onclick = ()=>edit(-1,{kind:'count',tool:''});
+  $('order').onclick = ()=>{
+    const expected = traces[0].data.calls.map(c=>c.name);
+    try {
+      rules = [...checks.plan({schema:checks.schema,checks:[...rules,{kind:'sequence',expected}]}).checks];
+      renderRules();
+      $('planned').lastElementChild.scrollIntoView({block:'nearest'});
+      notice();
+    } catch(e) { notice(e.message,true); }
+  };
+  $('add-count').onclick = ()=>edit(-1,{kind:'count',tool:current().name});
+  $('type').onchange = types;
+  $('empty').onchange = ()=>{ $('expected').disabled=$('empty').checked; };
+  $('rule-box').onkeydown = e=>{
+    if (e.key==='Enter' && (e.target.tagName==='INPUT' || e.ctrlKey || e.metaKey)) {
+      e.preventDefault(); $('apply').click();
+    }
+  };
+  $('rule-box').onclose = ()=>{
+    draft=null;
+    $('observed').onclick = $('apply').onclick = $('expected').oninput = null;
+    $('expected').value = $('name').value = $('selection').textContent = '';
+  };
+  $('open-plan').onclick = ()=>$('plan-file').click();
+  $('plan-file').onchange = event=>{
+    const file = event.target.files[0];
+    event.target.value='';
+    if (!file) return;
+    task(async ()=>{
+      const next = checks.plan(TraceParser.json(decode(await readFile(file))));
+      if (rules.length && !confirm('Replace the current draft checks with this file?')) return;
+      rules = [...next.checks];
+      renderRules();
+      fields();
+      notice('Checks loaded. Review the expected values before locking.');
+    });
+  };
+  $('save').onclick = ()=>{
+    save('checks.json',checks.serialize(locked || getPlan()),'application/json');
+    notice('Checks include the selected tool names, field paths and expected values. Review before sharing.');
+  };
+  $('run').onclick = ()=>task(async ()=>{
+    const fixed = getPlan();
+    planHash = await digest(encode(checks.serialize(fixed)));
+    locked = fixed;
+    render();
+    $('title').scrollIntoView({block:'start'});
+  });
+  $('edit').onclick = ()=>{
+    if (traces[1] && !confirm('Unlock the checks and clear the retest and both assessments? The baseline trace will stay open.')) return;
+    clearChecksResult();
+  };
+  for (const [i,id] of ['base','candidate'].entries()) $(id).onclick = ()=>{
+    side=i; selected=0; part='result'; calls();
+  };
+  $('report').onclick = ()=>{
+    $('summary').hidden = !$('summary').hidden;
+    $('include').checked = false;
+    summary();
+    if (!$('summary').hidden) $('summary').scrollIntoView({block:'nearest'});
+  };
+  $('include').onchange=summary;
+  $('download').onclick=()=>save('intent-replay-trace.md',$('markdown').value,'text/markdown');
+  $('copy').onclick=async ()=>{
+    const value = $('markdown').value;
+    try {
+      await navigator.clipboard.writeText(value);
+      if ($('markdown').value===value) $('copied').textContent='Summary copied.';
+    } catch {
+      if ($('markdown').value!==value) return;
+      $('markdown').focus();
+      $('markdown').select();
+      $('copied').textContent='Use Copy on the selected summary.';
+    }
+  };
+})();

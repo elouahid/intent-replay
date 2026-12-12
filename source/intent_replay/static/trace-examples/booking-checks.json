@@ -1,0 +1,35 @@
+{
+  "schema": "intent-replay.trace-checks.v1",
+  "checks": [
+    {
+      "kind": "field",
+      "tool": "reschedule_booking",
+      "occurrence": 1,
+      "source": "result",
+      "path": [
+        "action",
+        "status"
+      ],
+      "expected": "suppressed"
+    },
+    {
+      "kind": "field",
+      "tool": "get_booking",
+      "occurrence": 2,
+      "source": "result",
+      "path": [
+        "booking",
+        "starts_at"
+      ],
+      "expected": "2026-11-18T15:00:00+00:00"
+    },
+    {
+      "kind": "sequence",
+      "expected": [
+        "get_booking",
+        "reschedule_booking",
+        "get_booking"
+      ]
+    }
+  ]
+}
