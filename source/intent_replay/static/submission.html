@@ -79,10 +79,36 @@
       <div class="pair-buttons">
         <a id="pair-link" target="_blank" rel="noopener">Open saved comparison ↗</a>
         <button id="pair-copy" type="button" class="secondary-button">Copy QA summary</button>
+        <button id="qa-prepare" type="button" aria-expanded="false" aria-controls="qa-panel" hidden>Prepare QA handoff</button>
       </div>
     </div>
     <p id="pair-copy-status" role="status"></p>
     <textarea id="pair-text" rows="8" readonly hidden aria-label="QA summary for manual copy"></textarea>
+    <section id="qa-panel" aria-labelledby="qa-title" hidden tabindex="-1">
+      <p class="eyebrow">For the issue tracker</p>
+      <h3 id="qa-title">Share the finding and repeat the check</h3>
+      <p id="qa-status" role="status"></p>
+      <div id="qa-content" hidden>
+        <div class="qa-ticket">
+          <label for="qa-draft">Ticket draft · Markdown</label>
+          <textarea id="qa-draft" rows="12" readonly spellcheck="false"></textarea>
+          <div class="pair-buttons">
+            <button type="button" id="qa-copy" class="secondary-button">Copy ticket</button>
+            <a id="qa-markdown" target="_blank" rel="noopener">Download .md</a>
+          </div>
+        </div>
+        <div class="qa-evidence">
+          <h4>Both cases in one ZIP</h4>
+          <p>Extract and open <code>index.html</code> offline. Includes both reports, replay inputs and the ticket draft.</p>
+          <p class="qa-caution" id="qa-caution">Includes unredacted model responses. Review before sharing.</p>
+          <a id="qa-zip" aria-describedby="qa-caution" target="_blank" rel="noopener">Download evidence ZIP ↓</a>
+          <h4>Retest with JUnit</h4>
+          <p id="qa-retest-note"></p>
+          <textarea id="qa-command" rows="4" readonly spellcheck="false" aria-label="Command to rerun both inputs with JUnit"></textarea>
+          <button type="button" id="qa-copy-command" class="text-button">Copy retest command</button>
+        </div>
+      </div>
+    </section>
   </section>
 
   <section id="result" class="result" aria-labelledby="result-title" tabindex="-1" hidden>

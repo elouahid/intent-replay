@@ -164,6 +164,26 @@ def configure(output: Path, evidence: Path):
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
         })
 
+    @app.get("/api/benchmark/qa-handoff/{kind}")
+    def qa_handoff(kind: Literal["preview", "issue.md", "evidence.zip"], request: Request,
+                   withdrawal: str, withdrawal_sha256: str, control: str, control_sha256: str):
+        from intent_replay.qa_handoff import build_handoff, load_pair, preview, ticket_markdown
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        try:
+            pair = load_pair(request.app.state.replay_history, withdrawal, withdrawal_sha256, control, control_sha256)
+            if kind == "preview":
+                return JSONResponse(preview(pair), headers=headers)
+            if kind == "issue.md":
+                payload, media_type = ticket_markdown(pair), "text/markdown"
+            else:
+                payload, media_type = build_handoff(pair), "application/zip"
+        except FileNotFoundError:
+            raise HTTPException(404, "A report is missing. Reopen the original pair to check the evidence.") from None
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
+            raise HTTPException(400, "The exact pair could not be verified. No substitute evidence was used.") from None
+        headers["Content-Disposition"] = f'attachment; filename="intent-replay-{withdrawal[:12]}-{control[:12]}-{kind}"'
+        return Response(payload, media_type=media_type, headers=headers)
+
     return app
 
 

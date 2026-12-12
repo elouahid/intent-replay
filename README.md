@@ -39,6 +39,31 @@ Inspect either case to see its journal, independent booking read and downloads. 
 
 For the original four Meta/Baseten fixtures, the secondary view remains available through `source/scripts/serve_submission_demo.py`. [Original verification notes](docs/VERIFICATION.md) and the [submitted Meta README](https://github.com/elouahid/intent-replay/blob/d074b160d7af890ce7d8d99c2f580c597684a95c/README.md) retain their historical scope.
 
+## Hand a finding to an engineer
+
+1. Open a saved comparison or choose **Run both cases**, then **Prepare QA handoff**. The server checks both exact reports again. A complete mismatch can be exported. Missing, changed or incomplete evidence blocks the combined handoff.
+2. Review the draft and choose **Copy ticket** or **Download .md**. The draft includes the steps, expected behavior, actual reads, any changed fields, the control and both evidence identities. No ticket is posted.
+3. For an offline review, **Download evidence ZIP**, extract it and open `index.html`. Follow the links to each case's existing HTML report, execution JSON and prepared input. The top-level manifest lists byte counts and SHA-256 hashes. **The ZIP includes unredacted provider responses. Review it before sharing.** Opening the package requires no server, provider credentials or new execution.
+4. For a new test, use **Copy retest command**. Activate the environment and run it from `source` in this version of the project. The ticket selects the matching bundled artifacts when available. Otherwise extract the ZIP to the directory shown in the draft. The offline index always offers the command for the extracted inputs. Each input must match its corresponding `--expect-prepared` seal before its workers run. A different valid input is an error, even if its own expectations would match.
+
+### Use the regression result in CI
+
+With the Python environment active in `source`, run the following command for the retained demonstration. Use the ticket's hash-pinned command for a specific finding.
+
+```sh
+python -B ./scripts/run_saved_regression.py --junit --prepared ./repaired_live_proposal_evidence/prepared/fresh-withdrawal-meta.json --prepared ./repaired_live_proposal_evidence/prepared/fresh-control-meta.json --output ./.local/ci
+```
+
+Use a fresh output root per CI job. Collect `.local/ci/*/junit.xml` even on failure and retain the process exit code. The CLI creates a separate directory per run. Each assessed worker gets a test. An incomplete input produces one error instead of worker results. The original command still works without `--junit`.
+
+| CLI exit | Meaning |
+| --- | --- |
+| 0 | Frozen expectations matched. An expected faulty execution FAIL can be a matching test. |
+| 1 | A worker differed from its frozen expectation. Inspect the failure's expected and observed fields. |
+| 2 | Input, execution, evidence or output error. Inspect the local log and any retained reports. |
+
+The XML includes case labels, result fields and evidence references. Full reports contain raw evidence, and CLI logs and summary JSON may include local paths. Keep these private until reviewed. The saved browser comparison has no measured CLI exit. A retest creates separate evidence and grants no QA Room approval.
+
 ## Add the optional Switch QA room
 
 A replay can pass its checks while its human approval belongs to an older run. Intent Replay brings a supported execution regression into a Switch room, exposes its original evidence, and binds review to the exact result. Accepting a rerun immediately makes the new run current, including while it is pending or fails.

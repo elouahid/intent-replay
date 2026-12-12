@@ -10,6 +10,7 @@ globalThis.pairedReplay = (() => {
   const refPattern = /^#pair=([a-f0-9]{32})\.([a-f0-9]{64}),([a-f0-9]{32})\.([a-f0-9]{64})$/;
   const sha = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   let ready = false, current = [], summary = '', pendingNavigation = false;
+  let handoffRequest = 0;
 
   function selections(provider) {
     const items = cases.map(({key, timing}) => {
@@ -37,6 +38,7 @@ globalThis.pairedReplay = (() => {
     byId('run-pair').disabled = !ready || busy || !selections(byId('provider').value);
     for (const {key} of cases) byId('pair-open-' + key).disabled = busy;
     byId('pair-copy').disabled = busy || !summary;
+    byId('qa-prepare').disabled = busy || !summary;
   }
 
   function clear({keepLink=false}={}) {
@@ -52,6 +54,8 @@ globalThis.pairedReplay = (() => {
     byId('pair-text').value = '';
     byId('pair-text').hidden = true;
     byId('pair-copy-status').textContent = '';
+    resetHandoff();
+    byId('qa-prepare').hidden = true;
     for (const {key} of cases) {
       byId('pair-' + key).replaceChildren();
       byId('pair-open-' + key).hidden = true;
@@ -192,6 +196,7 @@ globalThis.pairedReplay = (() => {
       });
       byId('pair-link').setAttribute('href', '#pair=' + refs.join(','));
       byId('pair-ids').hidden = byId('pair-link').hidden = byId('pair-copy').hidden = false;
+      byId('qa-prepare').hidden = false;
       summary = buildSummary(items, title, score, provenance);
     }
     byId('pair-provenance').textContent = provenance;
@@ -266,6 +271,84 @@ globalThis.pairedReplay = (() => {
     }
   }
 
+  function resetHandoff() {
+    handoffRequest++;
+    byId('qa-panel').hidden = byId('qa-content').hidden = true;
+    byId('qa-prepare').setAttribute('aria-expanded', 'false');
+    byId('qa-prepare').textContent = 'Prepare QA handoff';
+    for (const id of ['qa-zip','qa-markdown']) byId(id).removeAttribute('href');
+    for (const id of ['qa-draft','qa-command']) byId(id).value = '';
+    byId('qa-retest-note').textContent = byId('qa-status').textContent = '';
+  }
+
+  async function prepareHandoff() {
+    if (busy || !summary) return;
+    if (!byId('qa-panel').hidden) return resetHandoff();
+    // Use exact saved IDs, never a browser serialization of the reports. A
+    // late preview cannot replace the draft for another comparison.
+    const token = ++handoffRequest, feedback = byId('qa-status');
+    const query = current.map(({report}, i) => {
+      const key = cases[i].key;
+      return key + '=' + report.execution_id + '&' + key + '_sha256=' + report.sha256;
+    }).join('&');
+    byId('qa-prepare').setAttribute('aria-expanded','true');
+    byId('qa-prepare').textContent = 'Close QA handoff';
+    byId('qa-panel').hidden = false;
+    feedback.textContent = 'Checking both saved reports…';
+    try {
+      const result = await api('qa-handoff/preview?' + query);
+      if (token !== handoffRequest) return;
+      if (result.new_executions !== 0 || result.new_model_requests !== 0 ||
+          !Array.isArray(result.sources) || result.sources.length !== 2 ||
+          !current.every(({report}, i) => {
+            const source = result.sources[i];
+            return source?.execution_id === report.execution_id && source.report_sha256 === report.sha256 &&
+              source.prepared_sha256 === report.prepared.sha256 && source.case_id === report.prepared.case.case_id &&
+              source.provider === report.prepared.capture.target.provider && source.created_at === report.created_at;
+          }) || typeof result.markdown !== 'string' || !result.markdown.trim() ||
+          !validRetest(result.command, result.extract_to) || !result.markdown.includes(result.command)) {
+        throw new Error('The preview does not match the two displayed results.');
+      }
+      byId('qa-draft').value = result.markdown;
+      byId('qa-command').value = result.command;
+      byId('qa-retest-note').textContent = (result.extract_to ?
+        'First extract the ZIP into source/' + result.extract_to + '. ' : '') +
+        'Run from source with the Python environment active. Each input is checked against its hash before replay.';
+      byId('qa-markdown').setAttribute('href', '/api/benchmark/qa-handoff/issue.md?' + query);
+      byId('qa-zip').setAttribute('href', '/api/benchmark/qa-handoff/evidence.zip?' + query);
+      byId('qa-content').hidden = false;
+      feedback.textContent = 'Both records verified. Nothing has been sent or rerun.';
+    } catch (error) {
+      if (token !== handoffRequest) return;
+      feedback.textContent = 'Handoff unavailable. ' + error.message + ' Close and reopen to retry.';
+    }
+    byId('qa-panel').focus({preventScroll:true});
+    byId('qa-panel').scrollIntoView({block:'nearest'});
+  }
+
+  function validRetest(command, folder) {
+    const seals = current.map(({report}) => report.prepared.sha256);
+    if (folder !== null && folder !== '.local/qa-' + current.map(({report}) => report.execution_id.slice(0,12)).join('-')) return false;
+    const paths = current.map(({regression}, i) => folder ? './' + folder + '/' + cases[i].key + '/prepared.json' :
+      regression.command?.powershell.split(' --prepared ')[1]?.replaceAll('\\', '/'));
+    return paths.every(Boolean) && command === 'python -B ./scripts/run_saved_regression.py --junit' +
+      paths.map(path => ' --prepared ' + path).join('') + ' --expect-prepared ' + seals.join(' ');
+  }
+
+  async function copyHandoff(id, label) {
+    const token = handoffRequest, box = byId(id), text = box.value;
+    if (!text || busy) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (token === handoffRequest) byId('qa-status').textContent = label + ' copied.';
+    } catch {
+      if (token !== handoffRequest) return;
+      box.focus();
+      box.select();
+      byId('qa-status').textContent = 'Use your device’s Copy command on the selected text.';
+    }
+  }
+
   function restore() {
     const hash = globalThis.location?.hash;
     if (hash?.startsWith('#pair=')) return compare(hash);
@@ -278,6 +361,9 @@ globalThis.pairedReplay = (() => {
     cases.forEach(({key}, index) => { byId('pair-open-' + key).onclick = () => inspect(index); });
     byId('pair-back').onclick = focusPair;
     byId('pair-copy').onclick = copySummary;
+    byId('qa-prepare').onclick = prepareHandoff;
+    byId('qa-copy').onclick = () => copyHandoff('qa-draft', 'Ticket draft');
+    byId('qa-copy-command').onclick = () => copyHandoff('qa-command', 'Retest command');
     update();
     globalThis.addEventListener?.('hashchange', event => {
       if (!location.hash.startsWith('#pair=') && !event.oldURL.includes('#pair=')) return;

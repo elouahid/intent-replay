@@ -20,7 +20,7 @@ const textOf=node=>node.textContent+' '+node.children.map(textOf).join(' ');
 const tick=()=>new Promise(setImmediate);
 const legacyRequests=h=>h.requests.filter(r=>r.url==='/api/benchmark/workflow'||r.url==='/api/benchmark/saved-replay');
 function savedItem(report){const regression=regressionFor(report);return {execution_id:report.execution_id,status:'ready',created_at:report.created_at,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,report_sha256:report.sha256,prepared_sha256:report.prepared.sha256,regression_status:regression.status,regression_exit_code:regression.exit_code,can_open:true,can_rerun:true,error:null};}
-async function harness({workflow=savedWorkflow,workflowError=false,initialHistory=[],decisionHelper='normal',liveStatus=null,liveResult=null,postLiveWorkflow=null,generateError=false,hash='',failCase=null}={}){
+async function harness({workflow=savedWorkflow,workflowError=false,initialHistory=[],decisionHelper='normal',liveStatus=null,liveResult=null,postLiveWorkflow=null,generateError=false,hash='',failCase=null,handoffTransform=null}={}){
   const nodes=new Map(),requests=[],stored=new Map(initialHistory.filter(r=>r.schema_version===7).map(r=>[r.execution_id,structuredClone(r)]));let replayError=false,held=null,corrupt=false,reportTransform=null,regressionTransform=null,historyError=false,openError=false,openTransform=null,historyTransform=null,rerunTransform=null,rerunCount=0;
   const extraRows=initialHistory.filter(r=>r.schema_version!==7);
   const findCreated=id=>{const visit=n=>{if(n.id===id)return n;for(const child of n.children){const found=visit(child);if(found)return found;}return null;};for(const n of nodes.values()){const found=visit(n);if(found)return found;}return null;};
@@ -39,6 +39,22 @@ async function harness({workflow=savedWorkflow,workflowError=false,initialHistor
     if(url==='/api/live-proposal/status'){assert.equal(options.method,undefined);return liveStatus?ok(structuredClone(liveStatus)):{ok:false,status:404,json:async()=>({detail:'No live endpoint in recorded-only launcher'})};}
     if(url==='/api/live-proposal/generate'){assert.equal(options.method,'POST');assert.deepEqual(body,{});if(held)await held;if(generateError)return bad();liveStatus=structuredClone(liveResult);if(postLiveWorkflow)workflow=structuredClone(postLiveWorkflow);return ok(liveStatus);}
     if(url==='/api/benchmark/workflow'){assert.equal(options.method,undefined);return workflowError?bad():ok(structuredClone(workflow));}
+    if(url.startsWith('/api/benchmark/qa-handoff/preview?')){
+      assert.equal(options.method,undefined);
+      if(held)await held;
+      const query=new URL(url,location).searchParams;
+      const sources=['withdrawal','control'].map(key=>{
+        const report=stored.get(query.get(key));
+        if(!report||report.sha256!==query.get(key+'_sha256'))return null;
+        return savedItem(report);
+      });
+      if(openError||sources.includes(null))return bad();
+      const command='python -B ./scripts/run_saved_regression.py --junit'+sources.map(s=>
+        ' --prepared ./fresh_case_evidence/prepared/'+s.case_id+'-'+s.provider+'.json').join('')+
+        ' --expect-prepared '+sources.map(s=>s.prepared_sha256).join(' ');
+      const data={sources,markdown:'# Booking QA\n'+command,command,extract_to:null,new_executions:0,new_model_requests:0};
+      return ok(handoffTransform?handoffTransform(data):data);
+    }
     if(url==='/api/benchmark/replay-history'){assert.equal(options.method,undefined);if(historyError)return bad();const items=[...stored.values()].map(savedItem).concat(extraRows).slice(0,20);let data={schema_version:'saved-local-replay-history-v1',items,limit:20,scan_limit:200,scanned_entries:items.length,candidate_count:items.length,returned_count:items.length,scan_truncated:false,has_more:false,ordering:'filesystem-modified-desc-within-bounded-scan'};if(historyTransform)data=historyTransform(data);return ok(structuredClone(data));}
     const opening=url.match(/^\/api\/benchmark\/replay-history\/([a-f0-9]{32})\?expected_report_sha256=([a-f0-9]{64})$/);
     if(opening){assert.equal(options.method,undefined);if(held)await held;if(openError)return bad();const report=structuredClone(stored.get(opening[1]));if(!report||opening[2]!==report.sha256)return bad();const source={execution_id:report.execution_id,report_sha256:report.sha256,prepared_sha256:report.prepared.sha256,case_id:report.prepared.case.case_id,provider:report.prepared.capture.target.provider,created_at:report.created_at};let data={view_mode:'saved',source,report,regression:regressionFor(report),new_model_requests:0,new_executions:0};if(openTransform)data=openTransform(data);return ok(data);}
@@ -78,6 +94,8 @@ async function verifyPairedReplay(failReport,shared,captured) {
     assert.equal(h.node('pair-link').getAttribute('href'),null);
     assert.equal(h.node('pair-copy').disabled,true);
     assert.equal(h.node('pair-text').value,'');
+    assert.equal(h.node('qa-prepare').hidden,true);
+    assert.equal(h.node('qa-zip').getAttribute('href'),null);
   };
   assert.ok(markup.includes('paired-replay.js') && markup.indexOf('paired-replay.js')<markup.indexOf('submission.js'));
   for(const id of ['run-pair','pair-result','pair-link','pair-open-withdrawal','pair-open-control']){
@@ -146,6 +164,51 @@ async function verifyPairedReplay(failReport,shared,captured) {
   }
   checks.push('A pair link reopens both exact reports with GET only. Inspection switches the report, scenario and download links without re-executing or fetching another result.');
 
+  const query='?withdrawal='+withdrawal.execution_id+'&withdrawal_sha256='+withdrawal.sha256+
+    '&control='+control.execution_id+'&control_sha256='+control.sha256;
+  const base='/api/benchmark/qa-handoff/';
+  for(const h of [pair,restored]){
+    assert.equal(h.node('qa-prepare').hidden,false);
+    assert.equal(h.node('qa-panel').hidden,true);
+    const before=h.requests.length;
+    await h.node('qa-prepare').onclick();
+    assert.deepEqual(h.requests.slice(before),[{method:'GET',url:base+'preview'+query,body:null}]);
+    assert.equal(h.node('qa-content').hidden,false);
+    assert.equal(h.node('qa-markdown').getAttribute('href'),base+'issue.md'+query);
+    assert.equal(h.node('qa-zip').getAttribute('href'),base+'evidence.zip'+query);
+    assert.match(h.node('qa-draft').value,/^# Booking QA/);
+    await h.node('qa-copy').onclick();
+    assert.equal(h.node('qa-draft').selected,true);
+    await h.node('qa-copy-command').onclick();
+    assert.equal(h.node('qa-command').selected,true);
+    assert.equal(h.requests.length,before+1);
+  }
+  checks.push('Fresh and saved handoffs use read-only requests for the exact pair. Both ticket and command offer manual copy.');
+  for(const change of [data=>({...data,new_executions:1}), data=>({...data,sources:data.sources.reverse()}),
+    data=>({...data,command:data.command+' && other',markdown:data.markdown+' && other'}),
+    data=>{data.sources[1].report_sha256='0'.repeat(64);return data;},null]){
+    const h=await harness({initialHistory:cases,hash:fragment,handoffTransform:change});
+    if(!change)h.setOpenError(true);
+    await h.node('qa-prepare').onclick();
+    assert.equal(h.node('qa-content').hidden,true);
+    assert.match(h.node('qa-status').textContent,/unavailable/);
+    assert.equal(h.node('qa-zip').getAttribute('href'),null);
+    assert.equal(h.node('qa-draft').value,'');
+    assert.equal(posts(h).length,0);
+  }
+  checks.push('A missing, mismatched or freshly executed handoff response cannot expose a ticket or download.');
+  await pair.node('qa-prepare').onclick();
+  const unblock=pair.hold();
+  const stalePreview=pair.node('qa-prepare').onclick();
+  await tick();
+  pair.node('scenario').onchange();
+  unblock();
+  await stalePreview;
+  assert.equal(pair.node('qa-panel').hidden,true);
+  assert.equal(pair.node('qa-draft').value,'');
+  assert.equal(pair.node('qa-zip').getAttribute('href'),null);
+  checks.push('Changing the selected replay discards a pending draft and clears all handoff data.');
+
   // No navigator.clipboard in the mock browser. Verify the manual-copy fallback.
   await restored.node('pair-copy').onclick();
   const fallback=restored.node('pair-text');
@@ -158,6 +221,8 @@ async function verifyPairedReplay(failReport,shared,captured) {
   assert.match(fallback.value,/execution PASS.*suppressed.*overall INCONCLUSIVE/);
   assert.match(fallback.value,/no human review/i);
   restored.node('scenario').onchange();
+  assert.equal(restored.node('qa-command').value,'');
+  assert.equal(restored.node('qa-markdown').getAttribute('href'),null);
   assert.equal(fallback.hidden,true);
   assert.equal(fallback.value,'');
   checks.push('Manual copy keeps report identities, expected execution failure, uncertainty and review status distinct. Changing selection clears that summary.');
@@ -165,6 +230,7 @@ async function verifyPairedReplay(failReport,shared,captured) {
   const mismatch=await harness({initialHistory:[failReport,control],hash:fragment});
   assert.equal(pairState(mismatch),'mismatch');
   assert.match(textOf(mismatch.node('pair-score')),/3\/4/);
+  assert.equal(mismatch.node('qa-prepare').hidden,false);
   assert.equal(posts(mismatch).length,0);
   const partial=await harness({failCase:'fresh-control'});
   await partial.node('run-pair').onclick();
