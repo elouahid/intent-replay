@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Sample checkout</title>
+<style>
+ *{box-sizing:border-box} body{margin:0;color:#172e2b;font:15px system-ui,sans-serif;padding:18px 20px;background:#f6f8f8}
+ header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+ small{font-size:12px;color:#4f625e} strong{font-size:18px} output{display:block;font-weight:650;margin-top:2px;font-size:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+ #state{font-size:12px;background:#e1e9e6;border-radius:6px;padding:4px 7px}
+</style>
+<header><strong>Sample checkout</strong><span id="state">Original</span></header>
+<small>Delivery method</small>
+<output id="label"></output>
+<script type="module">
+ // This fixture alone owns the stored value. The test reads only the rendered output.
+ const params = new URLSearchParams(location.search);
+ const record = params.get('record');
+ const fault = params.get('fault');
+ const field = document.querySelector('#label');
+ const state = document.querySelector('#state');
+ const key = 'intent-replay.sample.' + record;
+ try {
+   field.textContent = localStorage.getItem(key) ?? 'Standard delivery';
+   if (params.has('open')) {
+     state.textContent = 'Reopened';
+     if (fault === 'missing') {
+       field.remove();
+       state.textContent = 'Field unavailable';
+     }
+   } else {
+     window.draft = value => {
+       field.textContent = value;
+       state.textContent = 'Draft';
+     };
+     window.save = () => {
+       if (fault !== 'discard') localStorage.setItem(key, field.textContent);
+       state.textContent = 'Save clicked';
+     };
+   }
+   document.body.dataset.record = record;
+ } catch {
+   state.textContent = 'Storage unavailable';
+   field.remove();
+ }
+</script></html>

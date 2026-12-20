@@ -1,0 +1,23 @@
+{
+  "brand": "Intent Replay",
+  "networks": [{
+    "name": "intent_replay",
+    "front_man": "change_guide",
+    "hocon": "./intent_replay.network.json",
+    "description": "Apply a locked demo edit and check a reopened shipping label against the original expectation.",
+    "tags": ["quality-assurance"],
+    "sample_queries": ["Apply the locked shipping label to the draft.", "Verify the saved shipping label after reopening."]
+  }],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "byok_router": "https://api.otari.ai/api/v1",
+    "mock": false
+  },
+  "peer_policy": {"mode": "closed", "deny_origins": []},
+  "allowed_peers": [],
+  "deployment": {"mode": "static", "self_contained_runtime": true, "direct_byok": true, "browser_mock": false},
+  "actions": {
+    "version": 1, "module": "./site-actions.js",
+    "agentTools": ["apply_edit", "verify_saved"]
+  }
+}
