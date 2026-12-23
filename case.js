@@ -90,8 +90,10 @@ export async function save() {
 }
 
 export async function verifySaved() {
-  if (!session.saveReturned || session.opening || session.result)
+  if (!session.saveReturned || session.opening || session.result) {
+    event('browser', 'Verification blocked', !session.saveReturned ? 'Save has not completed' : 'Check already started');
     return {ok:false, reason:'Verification requires a saved, unchecked draft.'};
+  }
   session.opening = true;
   event('agent tool', 'website_verify_saved');
   try {

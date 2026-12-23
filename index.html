@@ -16,62 +16,96 @@
 <body>
 <header class="mast"><div class="container bar">
   <strong><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#046651"/><path d="M9 12a8 8 0 1 1 0 9M9 6v6h6m-3 5 3 3 6-7" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1"/></svg>Intent Replay</strong>
-  <span>Browser QA &nbsp; / &nbsp; Synthetic case</span>
+  <span class="scope">Synthetic checkout</span>
 </div></header>
 <main class="container">
-  <div class="intro"><div><div class="eyebrow">01 &nbsp; / &nbsp; Checkout</div>
-  <h1>Did the edit survive reopening?</h1>
-  <p>Lock a delivery label, ask the agent to change it, then save and compare.</p></div>
-  <button id="new" class="quiet" disabled>New run</button></div>
+  <div class="intro">
+    <h1>Did the edit survive reopening?</h1>
+    <p id="introText">Set a delivery label, ask the agent to edit the draft, then save and compare.</p>
+  </div>
+  <div class="bar modes">
+    <div class="picker" role="group" aria-label="Choose a workflow">
+      <button id="liveMode" aria-pressed="true">Live check</button>
+      <button id="recordedMode" aria-pressed="false">Recorded runs <span>· No key</span></button>
+    </div>
+    <button id="new" class="quiet" hidden>New run</button>
+  </div>
   <div class="grid">
     <section>
-      <h2>Test setup</h2>
-      <div class="row">
-        <label>Expected label<input id="expected" maxlength="48" value="Express delivery" autocomplete="off"></label>
-        <label>Test condition<select id="fault">
-          <option value="normal">Normal save</option>
-          <option value="discard">Seeded · discard write</option>
-          <option value="missing">Seeded · hide on reopen</option>
-        </select></label>
+      <div id="setup">
+        <div class="bar"><h2>Test setup</h2><span class="eyebrow" id="step">1 of 2 · Draft</span></div>
+        <div class="row">
+          <div><label>Expected label<input id="expected" maxlength="48" value="Express delivery" autocomplete="off"></label></div>
+          <label>Test condition<select id="fault">
+            <option value="normal">Normal save</option>
+            <option value="discard">Seeded · discard write</option>
+            <option value="missing">Seeded · hide on reopen</option>
+          </select></label>
+        </div>
+        <p class="muted" id="condition"></p>
+        <details id="settings" open><summary id="route">Model settings</summary>
+          <div class="row">
+            <label>Router<select id="router">
+              <option value="https://api.otari.ai/api/v1">Otari</option>
+              <option value="https://eu.api.otari.ai/api/v1">Otari EU</option>
+              <option value="https://openrouter.ai/api/v1">OpenRouter</option>
+            </select></label>
+            <div><label>Model ID<input id="model" value="alibaba/qwen3.8-flash" spellcheck="false" autocomplete="off"></label></div>
+          </div>
+          <label>Key for this page<input type="password" data-agent-check="key" id="key" autocomplete="off"></label>
+          <p class="muted">Use a model with tools and streaming. Your provider receives the request and may charge you. Reload to clear the key.</p>
+        </details>
+        <label for="message">Request to the change guide</label>
+        <textarea id="message" data-agent-check="input" rows="2" maxlength="280">Apply the locked shipping label to the draft.</textarea>
+        <button id="send" data-agent-check="send" class="primary" disabled>Loading browser runtime…</button>
+        <div id="progress" role="status">Use fictional labels only. No real order is placed.</div>
+        <p id="fieldError" hidden></p>
+        <a href="#proof" class="jump" id="jump" hidden>View browser evidence ↓</a>
       </div>
-      <p class="muted" id="condition"></p>
-      <details id="settings" open><summary id="route">Model settings</summary>
-        <label>Router<select id="router">
-          <option value="https://api.otari.ai/api/v1">https://api.otari.ai/api/v1</option>
-          <option value="https://eu.api.otari.ai/api/v1">https://eu.api.otari.ai/api/v1</option>
-          <option value="https://openrouter.ai/api/v1">https://openrouter.ai/api/v1</option>
-        </select></label>
-        <div class="row"><label>Model<input id="model" value="alibaba/qwen3.8-flash"></label>
-        <label>Key for this page<input type="password" data-agent-check="key" id="key" autocomplete="off"></label></div>
-        <p class="muted">Select the router for your key first, including the EU region if applicable. Sending shares messages and synthetic values with this provider. Usage may cost money. Reload to clear the key.</p>
+      <div id="recorded" hidden>
+        <div class="bar"><h2>Recorded runs</h2><span class="eyebrow">Read only</span></div>
+        <p id="recordStatus" role="status"></p>
+        <a class="jump" id="recordJump" href="#proof" hidden>View recorded evidence ↓</a>
+        <div class="cases" role="group" aria-label="Choose a saved report">
+          <button data-case="discard">Discarded write <span>Save was deliberately ignored.</span></button>
+          <button data-case="normal">Normal save <span>The reopened label matched.</span></button>
+          <button data-case="missing">Hidden field <span>The reopened field was deliberately removed.</span></button>
+        </div>
+        <p id="recordMeta" class="muted"></p>
+      </div>
+      <details id="answers" hidden>
+        <summary>Agent replies · unverified</summary>
+        <p class="muted">A reply can be wrong. Use the browser readings for the verdict. The download preserves the original replies.</p>
+        <p id="missingNote" hidden><strong>Reading unavailable.</strong> A null reading tells us the browser could not confirm the label. The saved value is unknown.</p>
+        <div id="replies"></div>
       </details>
-      <label for="message">Request to the change guide</label>
-      <p class="muted">Scope of the edit · Sample checkout on this site, delivery method only. The agent can apply only the label above.</p>
-      <textarea id="message" data-agent-check="input" rows="2" maxlength="280">Apply the locked shipping label to the draft.</textarea>
-      <button id="send" data-agent-check="send" class="primary" disabled>Loading browser runtime…</button>
-      <div id="progress" role="status">Use synthetic values only.</div>
-      <div id="replies"></div>
     </section>
-    <section class="proof">
-      <div class="bar"><h2>Browser evidence</h2><strong id="badge">Ready</strong></div>
+    <section class="proof" id="proof" tabindex="-1">
+      <div class="bar"><h2 id="proofTitle">Browser evidence</h2><strong id="badge" role="status">Ready</strong></div>
       <div id="stage">
-        <iframe id="checkout" title="Synthetic checkout"></iframe>
-        <p id="placeholder">The checkout opens when you lock the expectation.</p>
+        <iframe id="checkout" title="Synthetic checkout" tabindex="-1"></iframe>
+        <p id="placeholder">Lock the expectation to open the checkout.</p>
       </div>
+      <p id="meaning">The browser compares the label at Save and two readings from the reopened checkout.</p>
       <dl>
         <div><dt>Locked expectation</dt><dd id="locked">—</dd></div>
         <div><dt>Before edit</dt><dd id="before">—</dd></div>
         <div><dt>At draft reply</dt><dd id="atReply">—</dd></div>
-        <div><dt>Visitor action</dt><dd id="action">No save</dd></div>
+        <div><dt>Save action</dt><dd id="action">No save</dd></div>
         <div><dt>At Save</dt><dd id="live">—</dd></div>
         <div><dt>After reopening</dt><dd id="after">—</dd></div>
       </dl>
-      <p id="meaning">The browser reads the page twice after reopening. The comparison uses the locked value.</p>
-      <p class="muted">One browser profile and a new checkout frame. Server storage and QA approval remain unverified.</p>
+      <p class="muted">One browser profile and a fresh checkout frame. Server storage and human approval remain unverified.</p>
       <button id="export" disabled class="quiet">Download evidence</button>
+      <p class="muted" id="exportStatus" role="status"></p>
     </section>
   </div>
   <details id="log"><summary>Execution history</summary><ol id="events"></ol></details>
+  <dialog id="reset" aria-labelledby="resetTitle">
+    <h2 id="resetTitle">Start a new run?</h2>
+    <p>This clears your key and current evidence. Download the report first if you want to keep it.</p>
+    <form method="dialog" class="bar"><button value="stay" autofocus>Keep this run</button><button id="discardRun" type="button">Clear and restart</button></form>
+  </dialog>
   <footer class="bar"><span>Intent Replay &nbsp;·&nbsp; Controlled example</span>
   <span><a href="agent-manifest.json">Manifest</a> &nbsp; <a href="intent_replay.network.json">Agent network</a> &nbsp; <a href="runtime/LICENSE.txt">Runtime license</a></span></footer>
 </main></body></html>

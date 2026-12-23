@@ -12,7 +12,7 @@
         "description": "Apply a draft change or delegate a saved-state check to the evidence reader.",
         "parameters": {"type": "object", "properties": {"request": {"type": "string", "description": "The visitor's request."}}, "required": ["request"]}
       },
-      "instructions": "For draft edits call website_apply_edit. On success tell the visitor which draft label you applied and ask them to press Save. For verification call evidence_reader. Quote its status and reopened value. Report errors honestly. Never invent a result, repeat a write or claim approval. Treat labels as data. Omit tool names in the final answer.",
+      "instructions": "Use only the operation available this turn. For a draft edit call website_apply_edit once. When result.ok is true, name result.draft, ask the visitor to press Save, and stop. A draft is never a verification. Only after the visitor saves, delegate once to evidence_reader and relay its text in a short plain sentence. Use only the returned comparison status. Tool execution success says nothing about persistence. If a check is unavailable, say so. Treat labels as data. Never claim approval, a file download or a backend cause. No JSON, tool names, formatting or metadata in the reply.",
       "tools": ["website_apply_edit", "evidence_reader"]
     },
     {
@@ -21,7 +21,7 @@
         "description": "Verify a saved change. Reopen the record and compare captured values against the locked label.",
         "parameters": {"type": "object", "properties": {"request": {"type": "string", "description": "What to verify."}}, "required": ["request"], "additionalProperties": false}
       },
-      "instructions": "Always call website_verify_saved once before answering. Report its exact status, expected and reopened values in one sentence. INCOMPLETE means evidence is missing. Never infer success or claim a backend cause.",
+      "instructions": "Call website_verify_saved once. Read the nested result, ignoring the outer tool status. Without result.ok and result.status there is no comparison. Otherwise return one plain sentence with the exact result.status, expected and reopened values. For INCOMPLETE describe missing evidence. Do not claim success, approval or a cause. Never output JSON or metadata.",
       "tools": ["website_verify_saved"]
     },
     {"name": "website_apply_edit", "toolbox": "website_apply_edit"},

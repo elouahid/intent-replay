@@ -1,0 +1,262 @@
+{
+  "data": {
+    "schema": "intent-replay.agentic.v1",
+    "synthetic": true,
+    "scope": "Same browser, fresh checkout frame",
+    "approval": null,
+    "id": "a0fbd713fc9745b880f51eeec32954cf",
+    "started": 1798063847552,
+    "events": [
+      {
+        "at": 1798063847680,
+        "actor": "visitor",
+        "action": "Lock expected label",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063847940,
+        "actor": "browser",
+        "action": "Original label",
+        "value": "Standard delivery"
+      },
+      {
+        "at": 1798063848141,
+        "actor": "runtime",
+        "action": "Network loaded",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063848142,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Apply the locked shipping label to the draft."
+      },
+      {
+        "at": 1798063853770,
+        "actor": "runtime",
+        "action": "tool_calls",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063853771,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_apply_edit"
+      },
+      {
+        "at": 1798063853772,
+        "actor": "agent tool",
+        "action": "website_apply_edit",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063855651,
+        "actor": "runtime",
+        "action": "stop",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063855653,
+        "actor": "browser",
+        "action": "Label at draft reply",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063855905,
+        "actor": "visitor",
+        "action": "Save clicked",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063855906,
+        "actor": "browser",
+        "action": "Save handler returned",
+        "value": null
+      },
+      {
+        "at": 1798063855906,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence."
+      },
+      {
+        "at": 1798063858359,
+        "actor": "runtime",
+        "action": "tool_calls",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063858359,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "evidence_reader"
+      },
+      {
+        "at": 1798063879934,
+        "actor": "runtime",
+        "action": "tool_calls",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063879934,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_verify_saved"
+      },
+      {
+        "at": 1798063879934,
+        "actor": "agent tool",
+        "action": "website_verify_saved",
+        "value": null
+      },
+      {
+        "at": 1798063880189,
+        "actor": "browser",
+        "action": "Reopened label",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063880190,
+        "actor": "comparison",
+        "action": "MATCH",
+        "value": "Express delivery"
+      },
+      {
+        "at": 1798063882811,
+        "actor": "runtime",
+        "action": "stop",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      },
+      {
+        "at": 1798063885927,
+        "actor": "runtime",
+        "action": "stop",
+        "value": "nvidia/nemotron-3.5-lightning:free"
+      }
+    ],
+    "calls": [
+      {
+        "at": 1798063853770,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [
+          "website_apply_edit"
+        ],
+        "prompt": 387,
+        "generated": 309
+      },
+      {
+        "at": 1798063855651,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [],
+        "prompt": 521,
+        "generated": 91
+      },
+      {
+        "at": 1798063858359,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [
+          "evidence_reader"
+        ],
+        "prompt": 437,
+        "generated": 178
+      },
+      {
+        "at": 1798063879934,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [
+          "website_verify_saved"
+        ],
+        "prompt": 332,
+        "generated": 206
+      },
+      {
+        "at": 1798063882811,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [],
+        "prompt": 480,
+        "generated": 218
+      },
+      {
+        "at": 1798063885927,
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "mock": false,
+        "tools": [],
+        "prompt": 544,
+        "generated": 124
+      }
+    ],
+    "plan": {
+      "name": "Checkout delivery method",
+      "kind": "text",
+      "mode": "equals",
+      "target": "5b20c408e738e6691621c08557ceca50c0dcb25d5aceb38c4d05d9f5b4e24480",
+      "anchor": null,
+      "expected": "Express delivery"
+    },
+    "before": "Standard delivery",
+    "atReply": "Express delivery",
+    "live": "Express delivery",
+    "after": "Express delivery",
+    "result": {
+      "status": "MATCH",
+      "expected": "Express delivery",
+      "before": "Standard delivery",
+      "atReply": "Express delivery",
+      "live": "Express delivery",
+      "reopened": "Express delivery"
+    },
+    "edited": true,
+    "saveReturned": true,
+    "opening": false,
+    "replies": [
+      {
+        "stage": "edit",
+        "text": "The draft label **Express delivery** has been applied. Please press **Save** to persist the change.",
+        "at": 1798063855653
+      },
+      {
+        "stage": "verify",
+        "text": "The evidence reader verified the saved label and confirmed it matches the expected value (Express delivery).",
+        "at": 1798063885928
+      }
+    ],
+    "fault": "normal",
+    "route": {
+      "endpoint": "https://openrouter.ai/api/v1",
+      "model": "nvidia/nemotron-3.5-lightning:free"
+    },
+    "checked": 1798063855905,
+    "finished": 1798063880189,
+    "visual": {
+      "schema": "intent-replay.visual.v1",
+      "data": {
+        "plan": {
+          "name": "Checkout delivery method",
+          "kind": "text",
+          "mode": "equals",
+          "target": "5b20c408e738e6691621c08557ceca50c0dcb25d5aceb38c4d05d9f5b4e24480",
+          "anchor": null,
+          "expected": "Express delivery"
+        },
+        "runs": [
+          {
+            "id": "a0fbd713fc9745b880f51eeec32954cf",
+            "started": 1798063847552,
+            "checked": 1798063855905,
+            "finished": 1798063880189,
+            "before": "Standard delivery",
+            "live": "Express delivery",
+            "after": "Express delivery"
+          }
+        ]
+      },
+      "sha256": "20629d7ee93efd20be12ce0b9b9d5b99f70649c6e49d7e66991d1ffc4b750a8c"
+    }
+  },
+  "sha256": "f763053c7061f7b2d2613e879580d060bb653a621b99cacec5f17fb650f54f34"
+}
