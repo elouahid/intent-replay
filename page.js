@@ -1,6 +1,7 @@
 import {Engine} from './runtime/engine.js';
-import {session as s, lock, save, recordReply, event, evidence} from './case.js';
+import {session as s, nextSession, lock, save, recordReply, event, evidence} from './case.js';
 import {inspectReport, messageText} from './review.js';
+import {compareReports, names, renderComparison, offlineComparison} from './compare.js';
 
 const $ = id => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
@@ -13,8 +14,11 @@ const conditions = {
   missing: 'Deliberate gap. The reopened checkout omits the field.'
 };
 let engine, guide, busy = false, stage = 'edit';
-let viewing = false, recording = null, pending, downloaded = false;
+let viewing = false, recording = null, pending;
 let device = !local, loader, deviceSession;
+let liveRows = [], savedRows = [], activeDigest, loadingSaved;
+const downloads = new Set();
+let turn = 0;
 
 function progress(text, error = false) {
   $('progress').dataset.error = error;
@@ -148,16 +152,71 @@ function render() {
   $('new').hidden = !s.plan;
   $('new').disabled = busy;
   $('send').disabled = busy || done || stage === 'restart';
+  const next = nextCondition();
+  $('continue').hidden = !next;
+  $('send').hidden = !!next;
+  if (next) {
+    write('nextHint','The next case keeps the same label and requests. Review the new draft before clicking Save again.');
+    write('nextCase','Start '+names[next].toLowerCase()+' draft →');
+  }
   write('step',done ? 'Complete' : stage === 'restart' ? 'Interrupted' : stage === 'edit' ? '1 of 2 · Draft' : '2 of 2 · Check');
   write('send', busy ? 'Working…' : done ? 'Check complete' : stage === 'restart' ? 'Start a new run above' :
     stage === 'edit' ? (s.plan ? 'Retry draft request' : 'Lock & ask agent') :
     s.saveReturned ? 'Retry verification only' : 'Save & ask agent to verify');
   for (const id of ['expected','fault','router','model','key','deviceMode','providerMode']) $(id).disabled = busy || !!s.plan;
   $('message').disabled = busy || done || stage === 'restart';
+  $('message').readOnly = liveRows.length > 0;
   $('jump').hidden = !s.plan || busy;
+  $('jumpComparison').hidden = !done || busy || liveRows.length < 2;
   renderProof(s);
 }
 document.addEventListener('casechange',render);
+
+function nextCondition() {
+  if (busy || !device || !s.result || liveRows.at(-1)?.data.id !== s.id) return null;
+  return Object.keys(names).find(fault=>!liveRows.some(row=>row.data.fault === fault));
+}
+
+function download(body,name,type='application/json') {
+  const a = document.createElement('a');
+  a.download = 'intent-replay-'+name;
+  a.href = URL.createObjectURL(new Blob([body],{type}));
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function downloadRow(row,recorded) {
+  download(row.body,(recorded ? 'recorded-' : '')+row.data.id+'.json');
+  if (!recorded) downloads.add(row.sha256);
+}
+
+function displayComparison() {
+  const recorded = viewing;
+  const rows = recorded ? savedRows : liveRows;
+  const single = rows.length === 1;
+  const visible = rows.length > 1 || (single && rows[0].data.id !== s.id);
+  $('comparison').hidden = !visible;
+  $('comparisonBody').replaceChildren();
+  $('report').hidden = rows.length < 2;
+  write('reportNotice','');
+  $('compareSaved').setAttribute('aria-expanded',String(recorded && visible));
+  write('compareSaved',recorded && visible ? 'Hide comparison' : 'Compare all three recordings');
+  if (!visible) return;
+  write('comparisonTitle',recorded ? 'Recorded runs · Read only' :
+    single ? 'Previous live run' : 'Completed live runs · '+rows.length+' of 3');
+  renderComparison($('comparisonBody'),rows,row=>downloadRow(row,recorded));
+  if (!recorded && rows.at(-1).data.id !== s.id) {
+    write('reportNotice','Your current run is separate. It will appear here after its evidence checks pass.');
+  }
+}
+
+$('report').onclick = () => {
+  const rows = viewing ? savedRows : liveRows;
+  if (rows.length < 2) return;
+  const kind = viewing ? 'recorded' : 'live';
+  download(offlineComparison(rows,viewing),kind+'-'+rows.at(-1).data.id+'.html','text/html;charset=utf-8');
+  if (!viewing) for (const row of rows) downloads.add(row.sha256);
+  write('reportNotice','Download requested for '+rows.length+' separate '+kind+' runs. Open the HTML file offline to inspect each report.');
+};
 
 function switchMode(recorded) {
   viewing = recorded;
@@ -170,9 +229,21 @@ function switchMode(recorded) {
   $('answers').open = $('log').open = false;
   write('exportStatus','');
   pending?.abort();
+  loadingSaved?.abort();
+  savedRows = [];
+  $('compareSaved').disabled = false;
+  $('savedError').hidden = true;
+  displayComparison();
   recording = null;
   $('proof').hidden = recorded;
   $('answers').hidden = $('log').hidden = recorded;
+}
+async function readRecording(fault,signal) {
+  const response = await fetch(new URL('./recordings/'+fault+'.json',import.meta.url), {signal,credentials:'omit'});
+  if (!response.ok) throw Error('Recorded file unavailable');
+  const body = await response.text();
+  if (JSON.parse(body).data.fault !== fault) throw Error('Wrong recording');
+  return body;
 }
 async function showRecording(fault) {
   if (busy || !Object.hasOwn(conditions,fault)) return;
@@ -184,12 +255,10 @@ async function showRecording(fault) {
   pending = new AbortController();
   const {signal} = pending;
   try {
-    const response = await fetch(new URL('./recordings/' + fault + '.json',import.meta.url), {signal,credentials:'omit'});
-    if (!response.ok) throw Error('Recorded file unavailable');
-    const body = await response.text();
+    const body = await readRecording(fault,signal);
     const report = JSON.parse(body);
     const d = report.data;
-    if (!await inspectReport(report,VisualState,TraceEvidence) || d.fault !== fault) throw Error('Wrong recording');
+    if (!await inspectReport(report,VisualState,TraceEvidence)) throw Error('Unverified recording');
     if (signal.aborted) return;
     renderProof(d);
     write('recordStatus',d.result.status + ' · ' + meaning(d));
@@ -202,24 +271,50 @@ async function showRecording(fault) {
     write('recordStatus','This report could not be loaded or verified. Select a run to retry.');
   }
 }
+$('compareSaved').onclick = async () => {
+  if (!viewing) return;
+  if (savedRows.length) {
+    savedRows = [];
+    displayComparison();
+    return;
+  }
+  loadingSaved = new AbortController();
+  const {signal} = loadingSaved;
+  $('compareSaved').disabled = true;
+  $('savedError').hidden = true;
+  try {
+    const bodies = await Promise.all(Object.keys(names).map(key=>readRecording(key,signal)));
+    const rows = await compareReports(bodies,true,VisualState,TraceEvidence);
+    if (signal.aborted) return;
+    savedRows = rows;
+    displayComparison();
+    $('comparison').scrollIntoView({block:'nearest'});
+  } catch {
+    if (signal.aborted) return;
+    write('savedError','Could not verify all three recordings together. Inspect each report separately.');
+    $('savedError').hidden = false;
+  } finally {
+    if (!signal.aborted) $('compareSaved').disabled = false;
+  }
+};
 $('recordedMode').onclick = () => { if (!viewing) showRecording('discard'); };
 for (const b of choices) b.onclick = () => showRecording(b.dataset.case);
 $('liveMode').onclick = () => { if (viewing) { switchMode(false); render(); } };
 
-$('new').onclick = () => downloaded ? location.reload() : $('reset').showModal();
+$('new').onclick = () => {
+  if (activeDigest && downloads.has(activeDigest) && liveRows.every(r=>downloads.has(r.sha256))) location.reload();
+  else $('reset').showModal();
+};
 $('discardRun').onclick = () => location.reload();
 $('export').onclick = async () => {
   if (busy || (viewing ? !recording : !s.plan)) return;
-  const example = recording;
+  const example = recording, runId = s.id, atTurn = turn;
   try {
     const body = example ?? JSON.stringify(await evidence(),null,2);
-    const {data} = JSON.parse(body);
-    const a = document.createElement('a');
-    a.download = 'intent-replay-' + (example ? 'recorded-' : '') + data.id + '.json';
-    a.href = URL.createObjectURL(new Blob([body],{type:'application/json'}));
-    a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-    if (!example) downloaded = true;
+    if (atTurn !== turn || example !== recording || runId !== s.id || busy || !!example !== viewing) return;
+    const report = JSON.parse(body);
+    downloadRow({...report,body},!!example);
+    if (!example && (!activeDigest || activeDigest === report.sha256)) activeDigest = report.sha256;
     $('exportStatus').dataset.error = false;
     write('exportStatus','Download requested. Check your downloads before leaving.');
   } catch {
@@ -308,7 +403,7 @@ function requestError(error) {
   return status ? 'The provider returned HTTP ' + status + '.' : 'The request or observation was interrupted.';
 }
 
-$('send').onclick = async () => {
+async function send() {
   if (viewing || busy || stage === 'restart' || s.result) return;
   clearError();
   const expected = $('expected').value.trim();
@@ -320,7 +415,8 @@ $('send').onclick = async () => {
   if (!local && !device && !$('key').value.trim()) return invalid('key','Enter your provider key, or choose On this device for a live check without a key.');
   if (!question) return invalid('message','Enter a request for the change guide.');
   busy = true;
-  downloaded = false;
+  turn++;
+  activeDigest = null;
   write('exportStatus','');
   $('answers').open = false;
   render();
@@ -339,8 +435,8 @@ $('send').onclick = async () => {
     } else if (stage === 'edit' && s.edited) {
       stage = 'verify';
       $('settings').open = false;
-      $('message').value = device ? 'Verify the saved shipping label after reopening.' :
-        'Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence.';
+      $('message').value = liveRows[0]?.questions[1] ?? (device ? 'Verify the saved shipping label after reopening.' :
+        'Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence.');
       progress('Draft only. Review the label before saving. No verification has run.');
     } else {
       progress(s.saveReturned ? 'No comparison was recorded. Retry verification without saving again.' :
@@ -361,8 +457,38 @@ $('send').onclick = async () => {
         ' Retry or select New run to change settings.'),true);
     }
   } finally {
+    if (device && s.result) {
+      try {
+        const body = JSON.stringify(await evidence(),null,2);
+        liveRows = await compareReports([...liveRows.map(r=>r.body),body],false,VisualState,TraceEvidence);
+        activeDigest = liveRows.at(-1).sha256;
+        $('seriesNotice').hidden = true;
+      } catch {
+        write('seriesNotice','This run could not be compared under the same conditions. Download its individual report before starting over.');
+        $('seriesNotice').hidden = false;
+      }
+      displayComparison();
+    }
     busy = false;
     render();
   }
+}
+$('send').onclick = send;
+$('nextCase').onclick = async () => {
+  const fault = nextCondition();
+  if (!fault || viewing) return;
+  const first = liveRows[0];
+  engine.trace.removeEventListener('event',observe);
+  engine = guide = null;
+  nextSession();
+  stage = 'edit';
+  $('fault').value = fault;
+  $('fault').onchange();
+  $('expected').value = first.data.plan.expected;
+  $('message').value = first.questions[0];
+  $('log').open = false;
+  displayComparison();
+  await send();
+  if (!viewing && stage === 'verify') $('send').focus({preventScroll:true});
 };
 render();

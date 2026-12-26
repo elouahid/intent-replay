@@ -5,11 +5,23 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const digest = text => TraceEvidence.digest(new TextEncoder().encode(text));
 const changed = () => document.dispatchEvent(new Event('casechange'));
 
-export const session = {
+const freshSession = () => ({
   id: crypto.randomUUID().replaceAll('-', ''), started: now(), events: [], calls: [],
   plan: null, before: null, atReply: null, live: null, after: null, result: null,
   edited: false, saveReturned: false, opening: false, replies: []
-};
+});
+export let session = freshSession();
+
+// Start an independent record. Do not carry any tool, reply or browser evidence
+// forward. The page retains the completed export separately.
+export function nextSession() {
+  if (!session.result || session.opening) throw Error('The current check is unfinished');
+  session = freshSession();
+  const previous = frame();
+  const blank = previous.cloneNode(false);
+  blank.removeAttribute('src');
+  previous.replaceWith(blank);
+}
 
 export function event(actor, action, value = null) {
   session.events.push({at: now(), actor, action, value});

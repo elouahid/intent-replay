@@ -78,6 +78,31 @@ a{color:#076553}
 #exportStatus:empty{margin:0}
 #new{padding:8px 14px}
 #progress[data-error=true],#exportStatus[data-error=true]{color:#9a3016}
+#comparison{margin-bottom:16px;scroll-margin-top:12px}
+#comparison .bar{flex-wrap:wrap;gap:8px}
+#comparison h2{font-size:18px}
+#comparison button,#compareSaved{font-size:14px;padding:7px 10px;color:#075645}
+#comparison .finding{font-size:15px;margin:5px 0 12px}
+#comparison :is(.finding,#reportNotice):empty{display:none}
+.runs{display:flex;flex-wrap:wrap;gap:10px}
+.runs article{flex:1 1 255px;padding:12px;min-width:0;background:#f6f8f8;border-radius:10px;font-size:14px}
+.runs article:only-child{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.runs article:only-child dl{flex:1 1 230px}
+.runs .outcome{display:inline-block;float:right;border-radius:5px;font-size:11px;letter-spacing:.4px;font-weight:700;padding:4px 7px}
+.runs [data-status=MISMATCH] .outcome{color:#922d12;background:#ffe4db}
+.runs [data-status=MATCH] .outcome{color:#08553c;background:#d4f6e6}
+.runs [data-status=INCOMPLETE] .outcome{color:#724608;background:#fff0c4}
+.runs dl{clear:both;font-size:14px;margin-top:5px}
+.runs dl div{font-size:14px;padding:5px 0;align-items:baseline}
+.runs dt{flex-shrink:0}
+#comparison .runs button{font-size:13px;border:0;background:none;padding:8px 0 0;text-decoration:underline;text-underline-offset:3px}
+#comparisonBody>.muted{margin-bottom:0}
+#comparison .muted,#seriesNotice{font-size:13px}
+#nextHint{padding-top:10px;border-top:1px solid #dae3df}
+#jumpComparison{display:inline-block;font-size:14px;padding:8px 0;margin-right:14px}
+#message[readonly]{background:#f6f8f8}
+#savedError,#seriesNotice{color:#902f19}
+@media(max-width:540px){#comparison{padding:12px}.runs .outcome{font-size:10px}.runs article{font-size:13px}.runs article:only-child dl{flex-basis:100%;margin:0}}
 #proof[data-status] #after{color:#075645}
 #proof[data-status=MISMATCH] #after{color:#922d12}
 #proof[data-status=INCOMPLETE] #after{color:#724608}
