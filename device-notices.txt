@@ -4,7 +4,10 @@ SmolLM2-135M-Instruct by Hugging Face, quantized to GGUF Q4_0 by bartowski.
 https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
 https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c
 Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0
-Weights are fetched from Hugging Face only when you choose on-device inference.
+The public site distributes the original Q4_0 model in six losslessly compressed
+pieces. They decode to the unmodified file at the revision above. See the
+Apache 2.0 license at runtime/LICENSE.txt. A local preview without these pieces
+gets the same file directly from Hugging Face. Downloads start on a live request.
 The model chooses apply, check or stop. The active step restricts which tools can run.
 The model uses a constrained grammar to report facts from those tools. Browser
 observations determine the verdict. The request and the readings stay on this device.

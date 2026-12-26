@@ -115,7 +115,7 @@ async function prepareDevice() {
   }
   try {
     update('Opening the on-device model');
-    const module = await import('./device.js');
+    const module = await import('./device.js?v=2');
     const ready = await module.loadDevice(signal,update);
     deviceSession = {...ready,client:module.deviceClient};
     write('modelInfo','Model ready. It chooses an action or stops. Replies are constrained to tool readings. The browser computes the verdict.');

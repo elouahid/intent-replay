@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-weights="packed">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-pBkHyOU2sJkFHFWMi0opsL5jqEIccJ3ib3z45o8LVD8='; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-dzNL+YOXfE8s1KbUMsLNjsZs+8KTD/uDLCseUgSDoOE='; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Intent Replay · Saved change check</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<link rel="modulepreload" href="page.js?v=2">
+<link rel="modulepreload" href="page.js?v=3">
 </head>
 <body>
 <header class="mast"><div class="container bar">
@@ -69,7 +69,7 @@
             <button id="providerMode" aria-pressed="false" aria-controls="settings">Use an API key</button>
           </div>
           <div id="deviceInfo">
-            <p class="muted"><strong>SmolLM2 · Live in your browser</strong><br><span id="modelInfo">First run downloads about 102 MB, including weights from Hugging Face. Your request stays on this device.</span> <a href="device-notices.txt" target="_blank" rel="noopener">Model details</a></p>
+            <p class="muted"><strong>SmolLM2 · Live in your browser</strong><br><span id="modelInfo">First live run downloads about 89 MB on the public site. Your request stays on this device. Recorded runs skip this download.</span> <a href="device-notices.txt" target="_blank" rel="noopener">Model details</a></p>
             <div id="loading" hidden>
               <progress id="bytes" aria-label="Model download" max="100"></progress>
               <button id="cancelLoad">Cancel</button>
@@ -170,7 +170,7 @@ function recover() {
 }
 const timer = setTimeout(recover,20000);
 try {
-  const app = await import('./page.js?v=2');
+  const app = await import('./page.js?v=3');
   if (!app.ready) throw Error('Startup incomplete');
   if (!leaving) {
     panel.hidden = true;
