@@ -8,19 +8,25 @@
  #state{font-size:12px;background:#e1e9e6;border-radius:6px;padding:4px 7px}
  @media(max-width:360px){body{padding:12px}header{flex-wrap:wrap;gap:5px;margin-bottom:8px}strong{font-size:16px}output{font-size:18px}}
 </style>
-<header><strong>Sample checkout</strong><span id="state">Original</span></header>
-<small>Delivery method</small>
+<header><strong></strong><span id="state">Original</span></header>
+<small></small>
 <output id="label"></output>
 <script type="module">
  // This fixture alone owns the stored value. The test reads only the rendered output.
+ import {scenarios} from './scenarios.js';
  const params = new URLSearchParams(location.search);
+ const item = scenarios[params.get('scenario') ?? 'checkout'];
  const record = params.get('record');
  const fault = params.get('fault');
+ if (!item?.conditions?.includes(fault) || !record) throw Error('Unknown example');
+ document.title = document.querySelector('strong').textContent = item.record;
+ document.querySelector('small').textContent = item.field;
  const field = document.querySelector('#label');
+ field.id = item.selector;
  const state = document.querySelector('#state');
- const key = 'intent-replay.sample.' + record;
+ const key = 'intent-replay.sample.' + (item.id === 'checkout' ? '' : item.id+'.') + record;
  try {
-   field.textContent = localStorage.getItem(key) ?? 'Standard delivery';
+   field.textContent = localStorage.getItem(key) ?? item.before;
    if (params.has('open')) {
      state.textContent = 'Reopened';
      if (fault === 'missing') {
@@ -33,11 +39,12 @@
        state.textContent = 'Draft';
      };
      window.save = () => {
-       if (fault !== 'discard') localStorage.setItem(key, field.textContent);
+       if (fault !== 'discard') localStorage.setItem(key, fault === 'downgrade' ? 'P2 High' : field.textContent);
        state.textContent = 'Save clicked';
      };
    }
    document.body.dataset.record = record;
+   document.body.dataset.scenario = item.id;
  } catch {
    state.textContent = 'Storage unavailable';
    field.remove();

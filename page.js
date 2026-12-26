@@ -1,18 +1,17 @@
 import {Engine} from './runtime/engine.js';
 import {session as s, nextSession, lock, save, recordReply, event, evidence} from './case.js';
 import {inspectReport, messageText} from './review.js';
-import {compareReports, names, renderComparison, offlineComparison} from './compare.js';
+import {compareReports, renderComparison, offlineComparison} from './compare.js';
+import {scenarios, conditions, advice} from './scenarios.js';
+import {archive} from './recordings.js';
 
 const $ = id => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
 const local = location.pathname === '/local' && location.hostname === '127.0.0.1';
-const choices = [...document.querySelectorAll('[data-case]')];
-const liveIntro = $('introText').textContent;
-const conditions = {
-  normal: 'The checkout saves the label in this browser.',
-  discard: 'Deliberate fault. Save is ignored and the original label returns.',
-  missing: 'Deliberate gap. The reopened checkout omits the field.'
-};
+const risks = [...document.querySelectorAll('[data-risk]')];
+const params = new URLSearchParams(location.search);
+let current = Object.hasOwn(scenarios,params.get('scenario')) ? scenarios[params.get('scenario')] : scenarios.checkout;
+let savedScenario = current, restartTarget;
 let engine, guide, busy = false, stage = 'edit';
 let viewing = false, recording = null, pending;
 let device = !local, loader, deviceSession;
@@ -24,8 +23,49 @@ function progress(text, error = false) {
   $('progress').dataset.error = error;
   write('progress',text);
 }
-$('fault').onchange = () => write('condition', conditions[$('fault').value]);
-$('fault').onchange();
+$('fault').onchange = () => write('condition', conditions[$('fault').value].note);
+function scenarioURL(item, recorded, condition) {
+  const url = new URL(location.pathname,location.origin);
+  if (item.id !== 'checkout') url.searchParams.set('scenario',item.id);
+  if (recorded) url.searchParams.set('view','recorded');
+  if (recorded && condition && condition !== item.conditions[0]) url.searchParams.set('case',condition);
+  return url;
+}
+function highlightRisk(condition) {
+  const item = viewing ? savedScenario : current;
+  for (const button of risks) button.setAttribute('aria-pressed',String(button.dataset.risk === item.id));
+  write('introText',item.question);
+  write('liveMode',viewing && s.plan ? 'Resume '+current.area.toLowerCase() : 'Live check');
+  history.replaceState(null,'',scenarioURL(item,viewing,condition));
+}
+function showPlan() {
+  write('previewField',current.record+' · '+current.field);
+  write('previewChange',current.before+' → '+($('expected').value.trim() || '?'));
+}
+$('expected').addEventListener('input',showPlan);
+function configure(item) {
+  current = item;
+  clearError();
+  write('expectedLabel','Expected '+item.field.toLowerCase());
+  $('checkout').title = item.record;
+  $('fault').replaceChildren(...item.conditions.map(key=>new Option(conditions[key].name+(key==='normal'?'':' · seeded'),key)));
+  $('fault').onchange();
+  $('expected').value = item.expected;
+  $('message').value = item.edit;
+  showPlan();
+  highlightRisk();
+}
+for (const button of risks) {
+  const item = scenarios[button.dataset.risk];
+  button.append(Object.assign(document.createElement('span'),{textContent:item.area}),
+    Object.assign(document.createElement('strong'),{textContent:item.title}));
+  button.onclick = () => {
+    if (busy || item === (viewing ? savedScenario : current)) return;
+    if (viewing) return selectRecordings(item);
+    if (s.plan) return askRestart(item);
+    configure(item);
+  };
+}
 if (local) {
   $('modelChoice').hidden = true;
   $('settings').open = false;
@@ -44,7 +84,7 @@ function selectDevice(enabled) {
   $('deviceInfo').hidden = !device;
   $('settings').hidden = device;
   $('settings').open = !device;
-  progress(device ? 'Use fictional labels only. No real order is placed.' :
+  progress(device ? 'Use fictional values only. No real records are changed.' :
     'Choose a provider and enter your own key for this run.');
 }
 $('deviceMode').onclick = () => { if (!device) selectDevice(true); };
@@ -68,7 +108,7 @@ async function prepareDevice() {
     const module = await import('./device.js');
     const ready = await module.loadDevice(signal,update);
     deviceSession = {...ready,client:module.deviceClient};
-    write('modelInfo','Model ready. It chooses a checkout action or stops. Replies are constrained to tool readings. The browser computes the verdict.');
+    write('modelInfo','Model ready. It chooses an action or stops. Replies are constrained to tool readings. The browser computes the verdict.');
     return true;
   } catch {
     progress(loader.signal.aborted ? 'Download canceled. You can retry or view Recorded runs.' :
@@ -106,16 +146,16 @@ function renderReplies(replies) {
 
 function meaning(d) {
   switch (d.result?.status) {
-    case 'MATCH': return 'The expected label was visible at Save and after reopening.';
-    case 'MISMATCH': return 'The reopened label differs from the locked expectation. The cause is unverified.';
-    case 'INCOMPLETE': return d.after == null ? 'No stable reopened label was available. Persistence is unverified.' :
+    case 'MATCH': return 'The expected value was visible at Save and after reopening.';
+    case 'MISMATCH': return 'The reopened value differs from the locked expectation. The cause is unverified.';
+    case 'INCOMPLETE': return d.after == null ? 'No stable reopened value was available. Persistence is unverified.' :
       'The readings at Save and after reopening could not confirm the same change.';
   }
   if (d.checked && !d.saveReturned) return 'Save was attempted. Its outcome is unknown.';
   if (d.saveReturned) return 'Save returned. No comparison has been recorded yet.';
   if (d.edited) return 'Draft only. The change has not been saved or verified.';
   if (d.plan) return 'The expectation is locked. No edit has been confirmed.';
-  return 'The browser compares the label at Save and two readings from the reopened checkout.';
+  return 'The browser compares the value at Save with two readings from the reopened record.';
 }
 
 function renderProof(d) {
@@ -134,6 +174,8 @@ function renderProof(d) {
   write('live', d.checked ? d.live ?? 'Unavailable' : '—');
   write('after', status ? d.after ?? 'Unavailable' : '—');
   write('meaning',meaning(d));
+  $('advice').hidden = !status;
+  write('advice',status ? advice(d) : '');
   $('missingNote').hidden = !(status === 'INCOMPLETE' && d.after == null);
   renderReplies(d.replies);
   $('events').replaceChildren(...d.events.map(row => {
@@ -148,6 +190,7 @@ function renderProof(d) {
 function render() {
   if (viewing) return;
   const done = !!s.result;
+  for (const button of risks) button.disabled = busy;
   $('recordedMode').disabled = busy;
   $('new').hidden = !s.plan;
   $('new').disabled = busy;
@@ -156,8 +199,8 @@ function render() {
   $('continue').hidden = !next;
   $('send').hidden = !!next;
   if (next) {
-    write('nextHint','The next case keeps the same label and requests. Review the new draft before clicking Save again.');
-    write('nextCase','Start '+names[next].toLowerCase()+' draft →');
+    write('nextHint','The next case keeps the same value and requests. Review the new draft before clicking Save again.');
+    write('nextCase','Start '+conditions[next].name.toLowerCase()+' draft →');
   }
   write('step',done ? 'Complete' : stage === 'restart' ? 'Interrupted' : stage === 'edit' ? '1 of 2 · Draft' : '2 of 2 · Check');
   write('send', busy ? 'Working…' : done ? 'Check complete' : stage === 'restart' ? 'Start a new run above' :
@@ -174,7 +217,8 @@ document.addEventListener('casechange',render);
 
 function nextCondition() {
   if (busy || !device || !s.result || liveRows.at(-1)?.data.id !== s.id) return null;
-  return Object.keys(names).find(fault=>!liveRows.some(row=>row.data.fault === fault));
+  return current.conditions.find(fault=>!(fault==='downgrade' && s.plan.expected==='P2 High') &&
+    !liveRows.some(row=>row.data.fault === fault));
 }
 
 function download(body,name,type='application/json') {
@@ -202,7 +246,7 @@ function displayComparison() {
   write('compareSaved',recorded && visible ? 'Hide comparison' : 'Compare all three recordings');
   if (!visible) return;
   write('comparisonTitle',recorded ? 'Recorded runs · Read only' :
-    single ? 'Previous live run' : 'Completed live runs · '+rows.length+' of 3');
+    single ? 'Previous live run' : 'Completed live runs · '+rows.length);
   renderComparison($('comparisonBody'),rows,row=>downloadRow(row,recorded));
   if (!recorded && rows.at(-1).data.id !== s.id) {
     write('reportNotice','Your current run is separate. It will appear here after its evidence checks pass.');
@@ -218,9 +262,9 @@ $('report').onclick = () => {
   write('reportNotice','Download requested for '+rows.length+' separate '+kind+' runs. Open the HTML file offline to inspect each report.');
 };
 
-function switchMode(recorded) {
+function switchMode(recorded,condition) {
   viewing = recorded;
-  write('introText',recorded ? 'Explore three recorded OpenRouter tests. No key or new model requests required.' : liveIntro);
+  highlightRisk(condition);
   $('setup').hidden = recorded;
   $('recorded').hidden = !recorded;
   $('new').hidden = recorded || !s.plan;
@@ -239,16 +283,31 @@ function switchMode(recorded) {
   $('answers').hidden = $('log').hidden = recorded;
 }
 async function readRecording(fault,signal) {
-  const response = await fetch(new URL('./recordings/'+fault+'.json',import.meta.url), {signal,credentials:'omit'});
+  const item = savedScenario;
+  const file = (item.id === 'checkout' ? '' : item.id+'-')+fault;
+  const response = await fetch(new URL('./recordings/'+file+'.json',import.meta.url), {signal,credentials:'omit'});
   if (!response.ok) throw Error('Recorded file unavailable');
   const body = await response.text();
-  if (JSON.parse(body).data.fault !== fault) throw Error('Wrong recording');
+  const {data,sha256} = JSON.parse(body);
+  if (data.fault !== fault || data.plan.name !== item.name || !sha256 || sha256 !== archive[item.id]?.[fault]) throw Error('Wrong recording');
   return body;
 }
+function selectRecordings(item,condition) {
+  savedScenario = item;
+  $('savedChoices').replaceChildren(...item.conditions.map(key=>{
+    const button = document.createElement('button');
+    button.dataset.case = key;
+    button.textContent = conditions[key].name;
+    button.append(Object.assign(document.createElement('span'),{textContent:conditions[key].note}));
+    button.onclick = () => showRecording(key);
+    return button;
+  }));
+  return showRecording(item.conditions.includes(condition) ? condition : item.conditions[0]);
+}
 async function showRecording(fault) {
-  if (busy || !Object.hasOwn(conditions,fault)) return;
-  switchMode(true);
-  for (const b of choices) b.setAttribute('aria-pressed',String(b.dataset.case === fault));
+  if (busy || !savedScenario.conditions.includes(fault)) return;
+  switchMode(true,fault);
+  for (const b of $('savedChoices').children) b.setAttribute('aria-pressed',String(b.dataset.case === fault));
   write('recordMeta','');
   $('recordJump').hidden = true;
   write('recordStatus','Checking the recorded observations…');
@@ -261,8 +320,8 @@ async function showRecording(fault) {
     if (!await inspectReport(report,VisualState,TraceEvidence)) throw Error('Unverified recording');
     if (signal.aborted) return;
     renderProof(d);
-    write('recordStatus',d.result.status + ' · ' + meaning(d));
-    write('recordMeta',[new Date(d.started).toISOString().slice(0,10)+' UTC','OpenRouter',d.route.model,'Recomputed from saved readings'].join(' · '));
+    write('recordStatus',d.result.status+' · '+d.plan.name+'\n'+d.live+' at Save → '+(d.after ?? 'Unavailable')+' on reopening');
+    write('recordMeta',[new Date(d.started).toISOString().slice(0,10)+' UTC',d.route.endpoint==='browser://wllama'?'On device':'OpenRouter',d.route.model,'Recomputed from saved readings'].join(' · '));
     $('recordJump').hidden = false;
     recording = body;
     $('proof').hidden = false;
@@ -283,7 +342,7 @@ $('compareSaved').onclick = async () => {
   $('compareSaved').disabled = true;
   $('savedError').hidden = true;
   try {
-    const bodies = await Promise.all(Object.keys(names).map(key=>readRecording(key,signal)));
+    const bodies = await Promise.all(savedScenario.conditions.map(key=>readRecording(key,signal)));
     const rows = await compareReports(bodies,true,VisualState,TraceEvidence);
     if (signal.aborted) return;
     savedRows = rows;
@@ -297,15 +356,28 @@ $('compareSaved').onclick = async () => {
     if (!signal.aborted) $('compareSaved').disabled = false;
   }
 };
-$('recordedMode').onclick = () => { if (!viewing) showRecording('discard'); };
-for (const b of choices) b.onclick = () => showRecording(b.dataset.case);
-$('liveMode').onclick = () => { if (viewing) { switchMode(false); render(); } };
-
-$('new').onclick = () => {
-  if (activeDigest && downloads.has(activeDigest) && liveRows.every(r=>downloads.has(r.sha256))) location.reload();
-  else $('reset').showModal();
+$('recordedMode').onclick = () => { if (!viewing) selectRecordings(current); };
+$('liveMode').onclick = () => {
+  if (!viewing) return;
+  if (!s.plan && current !== savedScenario) configure(savedScenario);
+  switchMode(false);
+  render();
 };
-$('discardRun').onclick = () => location.reload();
+
+function askRestart(item) {
+  restartTarget = item;
+  write('resetTitle',item === current ? 'Start a new run?' : 'Switch to '+item.title.toLowerCase()+'?');
+  $('reset').showModal();
+}
+function restart(item) {
+  history.replaceState(null,'',scenarioURL(item,false));
+  location.reload();
+}
+$('new').onclick = () => {
+  if (activeDigest && downloads.has(activeDigest) && liveRows.every(r=>downloads.has(r.sha256))) restart(current);
+  else askRestart(current);
+};
+$('discardRun').onclick = () => restart(restartTarget);
 $('export').onclick = async () => {
   if (busy || (viewing ? !recording : !s.plan)) return;
   const example = recording, runId = s.id, atTurn = turn;
@@ -409,8 +481,10 @@ async function send() {
   const expected = $('expected').value.trim();
   $('expected').value = expected;
   const question = $('message').value.trim();
-  if (!expected || expected === 'Standard delivery')
-    return invalid('expected','Choose a label different from Standard delivery.');
+  if (!expected || expected === current.before)
+    return invalid('expected','Choose a value different from '+current.before+'.');
+  if ($('fault').value === 'downgrade' && expected === 'P2 High')
+    return invalid('expected','P2 High is the seeded wrong value. Try P1 Critical or use the normal save.');
   if (!local && !device && !$('model').value.trim()) return invalid('model','Enter a model ID that supports tools and streaming.');
   if (!local && !device && !$('key').value.trim()) return invalid('key','Enter your provider key, or choose On this device for a live check without a key.');
   if (!question) return invalid('message','Enter a request for the change guide.');
@@ -422,8 +496,8 @@ async function send() {
   render();
   try {
     if (device && !deviceSession && !await prepareDevice()) return;
-    progress('Opening the checkout…');
-    if (!s.plan) await lock(expected, $('fault').value);
+    progress('Opening the '+current.record.toLowerCase()+'…');
+    if (!s.plan) await lock(expected, $('fault').value,current.id);
     if (!engine) await connect();
     if (stage === 'verify' && !s.saveReturned) await save();
     progress(stage === 'edit' ? 'Waiting for the draft reply…' : 'Waiting for the evidence reader…');
@@ -435,12 +509,12 @@ async function send() {
     } else if (stage === 'edit' && s.edited) {
       stage = 'verify';
       $('settings').open = false;
-      $('message').value = liveRows[0]?.questions[1] ?? (device ? 'Verify the saved shipping label after reopening.' :
+      $('message').value = liveRows[0]?.questions[1] ?? (device ? current.verify :
         'Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence.');
       progress('Draft only. Review the label before saving. No verification has run.');
     } else {
       progress(s.saveReturned ? 'No comparison was recorded. Retry verification without saving again.' :
-        'No draft edit was observed. Ask the guide to apply the locked label and retry.', true);
+        'No draft edit was observed. Ask the guide to apply the locked value and retry.', true);
     }
   } catch (error) {
     const reason = requestError(error);
@@ -449,7 +523,7 @@ async function send() {
       progress(s.result.status + ' · Browser comparison recorded. The agent explanation was interrupted.');
     } else if (!s.before || (s.edited && !s.saveReturned)) {
       stage = 'restart';
-      progress((!s.before ? 'The initial checkout could not be read. Check browser storage.' :
+      progress((!s.before ? 'The initial record could not be read. Check browser storage.' :
         s.checked ? 'The Save outcome is unknown.' : 'The draft reply was interrupted before Save.') +
         ' Download any partial evidence and start a new run.',true);
     } else {
@@ -491,4 +565,6 @@ $('nextCase').onclick = async () => {
   await send();
   if (!viewing && stage === 'verify') $('send').focus({preventScroll:true});
 };
+configure(current);
 render();
+if (params.get('view') === 'recorded') selectRecordings(current,params.get('case'));

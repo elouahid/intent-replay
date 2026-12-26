@@ -1,4 +1,5 @@
 // Used by the browser and the offline reader. Never infer a result from prose.
+import {scenarioOf} from './scenarios.js';
 function requireEvidence(condition) {
   if (!condition) throw Error('The report failed its integrity or observation checks.');
 }
@@ -11,6 +12,12 @@ export async function inspectReport({data, sha256}, visual, trace) {
   requireEvidence(await trace.digest(new TextEncoder().encode(JSON.stringify(data))) === sha256);
   requireEvidence(data.schema === 'intent-replay.agentic.v1' && data.synthetic === true && data.approval === null);
   const {plan, events, result} = data;
+  if (plan) {
+    const item = scenarioOf(plan);
+    const target = await trace.digest(new TextEncoder().encode('checkout.html#'+item.selector));
+    requireEvidence(plan.target === target && plan.mode === 'equals' && plan.kind === 'text' &&
+      item.conditions.includes(data.fault));
+  }
   if (!data.visual) {
     requireEvidence(result === null);
     return null;

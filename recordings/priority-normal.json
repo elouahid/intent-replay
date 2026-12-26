@@ -1,0 +1,271 @@
+{
+  "data": {
+    "schema": "intent-replay.agentic.v1",
+    "synthetic": true,
+    "scope": "Same browser, fresh record frame",
+    "approval": null,
+    "id": "6998d7bbe47448c7be75766cd0f3b9eb",
+    "started": 1798314644193,
+    "events": [
+      {
+        "at": 1798314644204,
+        "actor": "visitor",
+        "action": "Lock expected label",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314644479,
+        "actor": "browser",
+        "action": "Original label",
+        "value": "P3 Normal"
+      },
+      {
+        "at": 1798314644499,
+        "actor": "runtime",
+        "action": "Network loaded",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314644500,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Apply the locked ticket priority to the draft."
+      },
+      {
+        "at": 1798314644788,
+        "actor": "runtime",
+        "action": "Model chose apply",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314644789,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_apply_edit"
+      },
+      {
+        "at": 1798314644790,
+        "actor": "agent tool",
+        "action": "website_apply_edit",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314646815,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314646816,
+        "actor": "browser",
+        "action": "Label at draft reply",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314648063,
+        "actor": "visitor",
+        "action": "Save clicked",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314648063,
+        "actor": "browser",
+        "action": "Save handler returned",
+        "value": null
+      },
+      {
+        "at": 1798314648064,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Verify the saved ticket priority after reopening."
+      },
+      {
+        "at": 1798314648394,
+        "actor": "runtime",
+        "action": "Model chose check",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314648395,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "evidence_reader"
+      },
+      {
+        "at": 1798314648456,
+        "actor": "runtime",
+        "action": "Model chose check",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314648456,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_verify_saved"
+      },
+      {
+        "at": 1798314648457,
+        "actor": "agent tool",
+        "action": "website_verify_saved",
+        "value": null
+      },
+      {
+        "at": 1798314648708,
+        "actor": "browser",
+        "action": "Reopened label",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314648709,
+        "actor": "comparison",
+        "action": "MATCH",
+        "value": "P1 Critical"
+      },
+      {
+        "at": 1798314650789,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314652293,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      }
+    ],
+    "calls": [
+      {
+        "at": 1798314644788,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "website_apply_edit"
+        ],
+        "deviceOutput": "apply",
+        "prompt": 154,
+        "generated": 2
+      },
+      {
+        "at": 1798314646815,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "Draft ready: P1 Critical. Review the draft, then press Save.",
+        "prompt": 134,
+        "generated": 30
+      },
+      {
+        "at": 1798314648394,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "evidence_reader"
+        ],
+        "deviceOutput": "check",
+        "prompt": 155,
+        "generated": 2
+      },
+      {
+        "at": 1798314648456,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "website_verify_saved"
+        ],
+        "deviceOutput": "check",
+        "prompt": 155,
+        "generated": 2
+      },
+      {
+        "at": 1798314650789,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "MATCH. Locked label: P1 Critical. Reopened: P1 Critical.",
+        "prompt": 151,
+        "generated": 27
+      },
+      {
+        "at": 1798314652293,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "MATCH. Locked label: P1 Critical. Reopened: P1 Critical.",
+        "prompt": 100,
+        "generated": 19
+      }
+    ],
+    "plan": {
+      "name": "Support ticket priority",
+      "kind": "text",
+      "mode": "equals",
+      "target": "700851498826fbcb922fb2ce9bc079f0af17a2468f8c2e2af991cc506243d2d9",
+      "anchor": null,
+      "expected": "P1 Critical"
+    },
+    "before": "P3 Normal",
+    "atReply": "P1 Critical",
+    "live": "P1 Critical",
+    "after": "P1 Critical",
+    "result": {
+      "status": "MATCH",
+      "expected": "P1 Critical",
+      "before": "P3 Normal",
+      "atReply": "P1 Critical",
+      "live": "P1 Critical",
+      "reopened": "P1 Critical"
+    },
+    "edited": true,
+    "saveReturned": true,
+    "opening": false,
+    "replies": [
+      {
+        "stage": "edit",
+        "text": "Draft ready: P1 Critical. Review the draft, then press Save.",
+        "at": 1798314646815
+      },
+      {
+        "stage": "verify",
+        "text": "MATCH. Locked label: P1 Critical. Reopened: P1 Critical.",
+        "at": 1798314652293
+      }
+    ],
+    "fault": "normal",
+    "route": {
+      "endpoint": "browser://wllama",
+      "model": "SmolLM2-135M-Instruct-Q4_0",
+      "weightsSha256": "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03",
+      "engine": "wllama 4.1.0",
+      "decoding": "Constrained action selection and tool-grounded replies"
+    },
+    "checked": 1798314648063,
+    "finished": 1798314648709,
+    "visual": {
+      "schema": "intent-replay.visual.v1",
+      "data": {
+        "plan": {
+          "name": "Support ticket priority",
+          "kind": "text",
+          "mode": "equals",
+          "target": "700851498826fbcb922fb2ce9bc079f0af17a2468f8c2e2af991cc506243d2d9",
+          "anchor": null,
+          "expected": "P1 Critical"
+        },
+        "runs": [
+          {
+            "id": "6998d7bbe47448c7be75766cd0f3b9eb",
+            "started": 1798314644193,
+            "checked": 1798314648063,
+            "finished": 1798314648709,
+            "before": "P3 Normal",
+            "live": "P1 Critical",
+            "after": "P1 Critical"
+          }
+        ]
+      },
+      "sha256": "b05f77362a915350d711abefb30a972eba62c141d4bf9f244d32d077fb0ef93e"
+    }
+  },
+  "sha256": "5ca3dac7600238b60ac97323423a62946bf543c68ad3e0e361e40aa491a4c11a"
+}

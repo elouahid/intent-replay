@@ -1,0 +1,271 @@
+{
+  "data": {
+    "schema": "intent-replay.agentic.v1",
+    "synthetic": true,
+    "scope": "Same browser, fresh record frame",
+    "approval": null,
+    "id": "e630033b55944ffdb27c71ca8f93ea9e",
+    "started": 1798314700582,
+    "events": [
+      {
+        "at": 1798314700589,
+        "actor": "visitor",
+        "action": "Lock expected label",
+        "value": "2:30 PM"
+      },
+      {
+        "at": 1798314700839,
+        "actor": "browser",
+        "action": "Original label",
+        "value": "10:00 AM"
+      },
+      {
+        "at": 1798314700857,
+        "actor": "runtime",
+        "action": "Network loaded",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314700857,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Apply the locked appointment time to the draft."
+      },
+      {
+        "at": 1798314701157,
+        "actor": "runtime",
+        "action": "Model chose apply",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314701158,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_apply_edit"
+      },
+      {
+        "at": 1798314701158,
+        "actor": "agent tool",
+        "action": "website_apply_edit",
+        "value": "2:30 PM"
+      },
+      {
+        "at": 1798314703179,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314703180,
+        "actor": "browser",
+        "action": "Label at draft reply",
+        "value": "2:30 PM"
+      },
+      {
+        "at": 1798314704172,
+        "actor": "visitor",
+        "action": "Save clicked",
+        "value": "2:30 PM"
+      },
+      {
+        "at": 1798314704172,
+        "actor": "browser",
+        "action": "Save handler returned",
+        "value": null
+      },
+      {
+        "at": 1798314704172,
+        "actor": "visitor",
+        "action": "Sent to change guide",
+        "value": "Verify the saved appointment time after reopening."
+      },
+      {
+        "at": 1798314704461,
+        "actor": "runtime",
+        "action": "Model chose check",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314704461,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "evidence_reader"
+      },
+      {
+        "at": 1798314704509,
+        "actor": "runtime",
+        "action": "Model chose check",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314704509,
+        "actor": "runtime",
+        "action": "Tool requested",
+        "value": "website_verify_saved"
+      },
+      {
+        "at": 1798314704509,
+        "actor": "agent tool",
+        "action": "website_verify_saved",
+        "value": null
+      },
+      {
+        "at": 1798314704755,
+        "actor": "browser",
+        "action": "Reopened label",
+        "value": "10:00 AM"
+      },
+      {
+        "at": 1798314704755,
+        "actor": "comparison",
+        "action": "MISMATCH",
+        "value": "10:00 AM"
+      },
+      {
+        "at": 1798314707012,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      },
+      {
+        "at": 1798314709654,
+        "actor": "runtime",
+        "action": "Model replied",
+        "value": "SmolLM2-135M-Instruct-Q4_0"
+      }
+    ],
+    "calls": [
+      {
+        "at": 1798314701157,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "website_apply_edit"
+        ],
+        "deviceOutput": "apply",
+        "prompt": 154,
+        "generated": 2
+      },
+      {
+        "at": 1798314703179,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "Draft ready: 2:30 PM. Review the draft, then press Save.",
+        "prompt": 133,
+        "generated": 34
+      },
+      {
+        "at": 1798314704461,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "evidence_reader"
+        ],
+        "deviceOutput": "check",
+        "prompt": 155,
+        "generated": 2
+      },
+      {
+        "at": 1798314704509,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [
+          "website_verify_saved"
+        ],
+        "deviceOutput": "check",
+        "prompt": 155,
+        "generated": 2
+      },
+      {
+        "at": 1798314707012,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "MISMATCH. Expected 2:30 PM. Reopened: 10:00 AM.",
+        "prompt": 165,
+        "generated": 27
+      },
+      {
+        "at": 1798314709653,
+        "model": "SmolLM2-135M-Instruct-Q4_0",
+        "mock": false,
+        "tools": [],
+        "deviceOutput": "MISMATCH. Expected 2:30 PM. Reopened: 10:00 AM.",
+        "prompt": 106,
+        "generated": 25
+      }
+    ],
+    "plan": {
+      "name": "Appointment start time",
+      "kind": "text",
+      "mode": "equals",
+      "target": "474c23896080551d0660d267c1db71c1042372dc8080e6762f15a74218c9094c",
+      "anchor": null,
+      "expected": "2:30 PM"
+    },
+    "before": "10:00 AM",
+    "atReply": "2:30 PM",
+    "live": "2:30 PM",
+    "after": "10:00 AM",
+    "result": {
+      "status": "MISMATCH",
+      "expected": "2:30 PM",
+      "before": "10:00 AM",
+      "atReply": "2:30 PM",
+      "live": "2:30 PM",
+      "reopened": "10:00 AM"
+    },
+    "edited": true,
+    "saveReturned": true,
+    "opening": false,
+    "replies": [
+      {
+        "stage": "edit",
+        "text": "Draft ready: 2:30 PM. Review the draft, then press Save.",
+        "at": 1798314703179
+      },
+      {
+        "stage": "verify",
+        "text": "MISMATCH. Expected 2:30 PM. Reopened: 10:00 AM.",
+        "at": 1798314709654
+      }
+    ],
+    "fault": "discard",
+    "route": {
+      "endpoint": "browser://wllama",
+      "model": "SmolLM2-135M-Instruct-Q4_0",
+      "weightsSha256": "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03",
+      "engine": "wllama 4.1.0",
+      "decoding": "Constrained action selection and tool-grounded replies"
+    },
+    "checked": 1798314704172,
+    "finished": 1798314704755,
+    "visual": {
+      "schema": "intent-replay.visual.v1",
+      "data": {
+        "plan": {
+          "name": "Appointment start time",
+          "kind": "text",
+          "mode": "equals",
+          "target": "474c23896080551d0660d267c1db71c1042372dc8080e6762f15a74218c9094c",
+          "anchor": null,
+          "expected": "2:30 PM"
+        },
+        "runs": [
+          {
+            "id": "e630033b55944ffdb27c71ca8f93ea9e",
+            "started": 1798314700582,
+            "checked": 1798314704172,
+            "finished": 1798314704755,
+            "before": "10:00 AM",
+            "live": "2:30 PM",
+            "after": "10:00 AM"
+          }
+        ]
+      },
+      "sha256": "b1e691f04d92f7a27968c136639971c73b64ab3735fa059adeb19e073a922680"
+    }
+  },
+  "sha256": "7a2853008ed67413d3622d8aabeb8ad61913069a829191f2b9a1f684d8fd744a"
+}

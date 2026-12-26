@@ -4,7 +4,7 @@
     "name": "intent_replay",
     "front_man": "change_guide",
     "hocon": "./intent_replay.network.json",
-    "description": "Apply a locked demo edit and check a reopened shipping label against the original expectation.",
+    "description": "Apply a locked demo edit and check a delivery method, ticket priority or appointment time after reopening.",
     "tags": ["quality-assurance"],
     "sample_queries": ["Apply the locked shipping label to the draft.", "Verify the saved shipping label after reopening."]
   }],

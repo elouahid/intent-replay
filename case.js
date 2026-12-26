@@ -1,4 +1,5 @@
 // Test driver. No localStorage access, model inference or parsing of assistant prose.
+import {scenarios, scenarioOf} from './scenarios.js';
 const frame = () => document.querySelector('#checkout');
 const now = () => Date.now();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,7 +32,9 @@ export function event(actor, action, value = null) {
 function read() {
   const f = frame(), doc = f.contentDocument;
   if (!doc || doc.body?.dataset.record !== session.id || !f.checkVisibility()) return null;
-  const fields = doc.querySelectorAll('output#label');
+  const item = scenarioOf(session.plan);
+  if (doc.body.dataset.scenario !== item.id) return null;
+  const fields = doc.querySelectorAll('output#'+item.selector);
   if (fields.length !== 1 || !fields[0].checkVisibility({opacityProperty:true, visibilityProperty:true})) return null;
   return fields[0].innerText.trim() || null;
 }
@@ -43,11 +46,12 @@ async function stable() {
 }
 
 async function open(reopen) {
-  // Destroy the entire working document. Carry only record identity and fixture mode.
+  // The fixture receives record identity and mode, never the expected value.
   const previous = frame();
   const fresh = previous.cloneNode(false);
   const url = new URL('checkout.html', location.href);
   url.searchParams.set('record', session.id);
+  url.searchParams.set('scenario', scenarioOf(session.plan).id);
   url.searchParams.set('fault', session.fault);
   if (reopen) url.searchParams.set('open', '1');
   const loaded = new Promise(resolve => {
@@ -59,16 +63,18 @@ async function open(reopen) {
   return await loaded ? stable() : null;
 }
 
-export async function lock(expected, fault) {
+export async function lock(expected, fault, scenario = 'checkout') {
+  const item = scenarios[scenario];
+  if (!item?.conditions?.includes(fault)) throw Error('Unsupported condition');
   session.fault = fault;
-  const plan = {name: 'Checkout delivery method', kind: 'text', mode: 'equals',
-    target: await digest('checkout.html#label'), anchor: null, expected};
+  const plan = {name:item.name, kind:'text', mode:'equals',
+    target:await digest('checkout.html#'+item.selector), anchor:null, expected};
   VisualState.rule(plan);
   session.plan = Object.freeze(plan);
   event('visitor', 'Lock expected label', expected);
   session.before = await open(false);
   event('browser', 'Original label', session.before);
-  if (!session.before || session.before === expected) throw Error('No testable starting value');
+  if (session.before !== item.before || session.before === expected) throw Error('No testable starting value');
 }
 
 // Only reachable through the registered website action. The model cannot supply a
@@ -127,7 +133,8 @@ export async function verifySaved() {
 
 export async function evidence() {
   const data = {
-    schema:'intent-replay.agentic.v1', synthetic:true, scope:'Same browser, fresh checkout frame',
+    schema:'intent-replay.agentic.v1', synthetic:true, scope:session.plan && scenarioOf(session.plan).id !== 'checkout'
+      ? 'Same browser, fresh record frame' : 'Same browser, fresh checkout frame',
     approval:null, ...structuredClone(session)
   };
   return {data, sha256:await digest(JSON.stringify(data))};

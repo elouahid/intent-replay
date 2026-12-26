@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "description": "A browser QA pair that edits a shipping label and compares the reopened record with the locked expectation.",
+    "description": "A browser QA pair that edits a delivery method, ticket priority or appointment time and compares the reopened record with the locked expectation.",
     "sample_queries": ["Apply the locked shipping label to the draft.", "Verify the saved shipping label after reopening."]
   },
   "llm_config": {"model_name": "alibaba/qwen3.8-flash"},
