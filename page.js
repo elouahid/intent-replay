@@ -10,7 +10,9 @@ const write = (id, value) => { $(id).textContent = value; };
 const local = location.pathname === '/local' && location.hostname === '127.0.0.1';
 const risks = [...document.querySelectorAll('[data-risk]')];
 const params = new URLSearchParams(location.search);
-let current = Object.hasOwn(scenarios,params.get('scenario')) ? scenarios[params.get('scenario')] : scenarios.checkout;
+// Older recorded links and the local Qwen demo predate scenario selection.
+const defaultRisk = local || params.get('view') === 'recorded' ? scenarios.checkout : scenarios.priority;
+let current = Object.hasOwn(scenarios,params.get('scenario')) ? scenarios[params.get('scenario')] : defaultRisk;
 let savedScenario = current, restartTarget;
 let engine, guide, busy = false, stage = 'edit';
 let viewing = false, recording = null, pending;
@@ -26,7 +28,7 @@ function progress(text, error = false) {
 $('fault').onchange = () => write('condition', conditions[$('fault').value].note);
 function scenarioURL(item, recorded, condition) {
   const url = new URL(location.pathname,location.origin);
-  if (item.id !== 'checkout') url.searchParams.set('scenario',item.id);
+  url.searchParams.set('scenario',item.id);
   if (recorded) url.searchParams.set('view','recorded');
   if (recorded && condition && condition !== item.conditions[0]) url.searchParams.set('case',condition);
   return url;

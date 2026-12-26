@@ -24,10 +24,10 @@
     <p>Choose a business risk. Test it with a live model or inspect a recorded run.</p>
   </div>
   <div id="risks" role="group" aria-label="Choose a business risk">
-    <button data-risk="checkout" aria-pressed="true">
+    <button data-risk="checkout" aria-pressed="false">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h12v13H8m-5 0H2V5m12 5h4l4 5v3h-2m-6 0h2"/><circle cx="5.5" cy="18" r="2.3"/><circle cx="18" cy="18" r="2.3"/></svg>
     </button>
-    <button data-risk="priority" aria-pressed="false">
+    <button data-risk="priority" aria-pressed="true">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM9 12l3-3 3 3m-3-3v6"/></svg>
     </button>
     <button data-risk="booking" aria-pressed="false">
@@ -55,7 +55,7 @@
       <div id="setup">
         <div class="bar"><h2>Test setup</h2><span class="eyebrow" id="step">1 of 2 · Draft</span></div>
         <div class="row">
-          <div><label><span id="expectedLabel">Delivery method</span><input id="expected" maxlength="48" value="Express delivery" autocomplete="off"></label></div>
+          <div><label><span id="expectedLabel">Expected ticket priority</span><input id="expected" maxlength="48" value="P1 Critical" autocomplete="off"></label></div>
           <label>Test condition<select id="fault"></select></label>
         </div>
         <p class="muted" id="condition"></p>
@@ -85,7 +85,7 @@
           <p class="muted">Use a model with tools and streaming. Your provider receives the request and may charge you. Reload to clear the key.</p>
         </details>
         <label for="message">Request to the change guide</label>
-        <textarea id="message" data-agent-check="input" rows="2" maxlength="280">Apply the locked shipping label to the draft.</textarea>
+        <textarea id="message" data-agent-check="input" rows="2" maxlength="280">Apply the locked ticket priority to the draft.</textarea>
         <button id="send" data-agent-check="send" class="primary" disabled>Loading browser runtime…</button>
         <div id="progress" role="status">Use fictional values only. No real records are changed.</div>
         <a id="jumpComparison" href="#comparison" hidden>View comparison ↑</a>
@@ -116,10 +116,10 @@
     <section class="proof" id="proof" tabindex="-1">
       <div class="bar"><h2 id="proofTitle">Browser evidence</h2><strong id="badge" role="status">Ready</strong></div>
       <div id="stage">
-        <iframe id="checkout" title="Synthetic checkout" tabindex="-1"></iframe>
+        <iframe id="checkout" title="Sample ticket" tabindex="-1"></iframe>
         <div id="placeholder"><span id="previewField"></span><strong id="previewChange"></strong><small>Planned edit · no observations yet</small></div>
       </div>
-      <p id="meaning">The browser compares the label at Save and two readings from the reopened checkout.</p>
+      <p id="meaning">The browser compares the field at Save and two readings from the reopened record.</p>
       <p id="advice" hidden></p>
       <dl>
         <div><dt>Locked expectation</dt><dd id="locked">—</dd></div>

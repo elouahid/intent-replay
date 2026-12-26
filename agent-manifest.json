@@ -6,7 +6,7 @@
     "hocon": "./intent_replay.network.json",
     "description": "Apply a locked demo edit and check a delivery method, ticket priority or appointment time after reopening.",
     "tags": ["quality-assurance"],
-    "sample_queries": ["Apply the locked shipping label to the draft.", "Verify the saved shipping label after reopening."]
+    "sample_queries": ["Apply the locked ticket priority to the draft.", "Verify the saved ticket priority after reopening."]
   }],
   "llm_router": {
     "base_url": "https://api.otari.ai/api/v1",

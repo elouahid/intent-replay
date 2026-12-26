@@ -1,7 +1,7 @@
 {
   "metadata": {
     "description": "A browser QA pair that edits a delivery method, ticket priority or appointment time and compares the reopened record with the locked expectation.",
-    "sample_queries": ["Apply the locked shipping label to the draft.", "Verify the saved shipping label after reopening."]
+    "sample_queries": ["Apply the locked ticket priority to the draft.", "Verify the saved ticket priority after reopening."]
   },
   "llm_config": {"model_name": "alibaba/qwen3.8-flash"},
   "max_steps": 5,
