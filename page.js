@@ -1,9 +1,17 @@
+// Link the shared modules as one graph. TraceEvidence requires TraceChecks
+// at evaluation time. A failed download must stop startup before evaluation.
+import './trace-checks.js';
+import './trace-evidence.js';
+import './visual-state.js';
 import {Engine} from './runtime/engine.js';
 import {session as s, nextSession, lock, save, recordReply, event, evidence} from './case.js';
 import {inspectReport, messageText} from './review.js';
 import {compareReports, renderComparison, offlineComparison} from './compare.js';
 import {scenarios, conditions, advice} from './scenarios.js';
 import {archive} from './recordings.js';
+
+if (!globalThis.TraceChecks?.plan || !globalThis.TraceEvidence?.digest || !globalThis.VisualState?.unpack)
+  throw Error('Browser evidence checks unavailable');
 
 const $ = id => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
@@ -281,15 +289,30 @@ function switchMode(recorded,condition) {
   $('savedError').hidden = true;
   displayComparison();
   recording = null;
+  $('export').disabled = true;
   $('proof').hidden = recorded;
   $('answers').hidden = $('log').hidden = recorded;
+}
+async function recordingText(url,signal) {
+  // Retry only a failed read. A canceled selection or invalid evidence must
+  // never be treated as a transient network failure.
+  for (let attempt=0; attempt<2; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {credentials:'omit', cache:attempt?'reload':'default',
+        signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
+      if (response.ok) return await response.text();
+    } catch (error) {
+      if (signal.aborted || attempt) throw error;
+      continue;
+    }
+    if (attempt || response.status<500) throw Error('Recorded file unavailable');
+  }
 }
 async function readRecording(fault,signal) {
   const item = savedScenario;
   const file = (item.id === 'checkout' ? '' : item.id+'-')+fault;
-  const response = await fetch(new URL('./recordings/'+file+'.json',import.meta.url), {signal,credentials:'omit'});
-  if (!response.ok) throw Error('Recorded file unavailable');
-  const body = await response.text();
+  const body = await recordingText(new URL('./recordings/'+file+'.json',import.meta.url),signal);
   const {data,sha256} = JSON.parse(body);
   if (data.fault !== fault || data.plan.name !== item.name || !sha256 || sha256 !== archive[item.id]?.[fault]) throw Error('Wrong recording');
   return body;
@@ -570,3 +593,4 @@ $('nextCase').onclick = async () => {
 configure(current);
 render();
 if (params.get('view') === 'recorded') selectRecordings(current,params.get('case'));
+export const ready = true;

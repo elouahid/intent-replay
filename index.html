@@ -3,22 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-pBkHyOU2sJkFHFWMi0opsL5jqEIccJ3ib3z45o8LVD8='; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Intent Replay · Saved change check</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<script defer src="trace-checks.js"></script>
-<script defer src="trace-evidence.js"></script>
-<script defer src="visual-state.js"></script>
-<script type="module" src="page.js"></script>
+<link rel="modulepreload" href="page.js?v=2">
 </head>
 <body>
 <header class="mast"><div class="container bar">
   <strong><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#046651"/><path d="M9 12a8 8 0 1 1 0 9M9 6v6h6m-3 5 3 3 6-7" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1"/></svg>Intent Replay</strong>
   <span class="scope">Synthetic examples</span>
 </div></header>
-<main class="container">
+<div class="container" id="startup" role="status">
+<section class="intro">
+  <h1>Opening Intent Replay…</h1>
+  <p>Preparing the browser checks. <a href="">Reload demo</a></p>
+  <noscript>Enable JavaScript to use the demo.</noscript>
+</section>
+</div>
+<main class="container" hidden>
   <div class="intro">
     <h1>Did the AI edit survive reopening?</h1>
     <p>Choose a business risk. Test it with a live model or inspect a recorded run.</p>
@@ -142,4 +146,40 @@
   </dialog>
   <footer class="bar"><span>Intent Replay &nbsp;·&nbsp; Controlled example</span>
   <span><a href="agent-manifest.json">Manifest</a> &nbsp; <a href="intent_replay.network.json">Agent network</a> &nbsp; <a href="runtime/LICENSE.txt">Runtime license</a></span></footer>
-</main></body></html>
+</main>
+<script type="module">
+// Keep the recovery path in the document, independent of every external script.
+const panel = document.getElementById('startup');
+const url = new URL(location.href);
+let leaving = false;
+function recover() {
+  if (leaving) return;
+  if (url.searchParams.get('startupRetry') !== '1') {
+    leaving = true;
+    panel.querySelector('h1').textContent = 'Reconnecting…';
+    url.searchParams.set('startupRetry','1');
+    // A failed nested import stays failed in this document. Start a new one
+    // exactly once, before any controls are available or any model can run.
+    setTimeout(()=>location.replace(url),600);
+    return;
+  }
+  panel.dataset.failed = 'true';
+  panel.querySelector('h1').textContent = 'The demo couldn’t load';
+  panel.querySelector('p').firstChild.textContent = 'Check your connection and try again. No test has started. ';
+  panel.querySelector('a').textContent = 'Try again';
+}
+const timer = setTimeout(recover,20000);
+try {
+  const app = await import('./page.js?v=2');
+  if (!app.ready) throw Error('Startup incomplete');
+  if (!leaving) {
+    panel.hidden = true;
+    document.querySelector('main').hidden = false;
+  }
+} catch {
+  recover();
+} finally {
+  clearTimeout(timer);
+}
+</script>
+</body></html>
