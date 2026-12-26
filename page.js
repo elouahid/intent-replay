@@ -433,15 +433,21 @@ function observe({detail:d}) {
     } else event('runtime', d.finishReason || 'Request ended', d.respModel ?? null);
   }
 }
-async function connect() {
-  const config = device ? {} : local ? {routerOverride:location.origin+'/v1', byokKey:'local-only', modelOverride:'qwen3.5-2b-q4_k_m'} :
-    {routerOverride:$('router').value, byokKey:$('key').value.trim(), modelOverride:$('model').value.trim()};
+async function loadNetwork(config) {
   // A project site can live under /intent-replay/ rather than the host root.
   const next = new Engine({...config, originUrl:new URL('./', import.meta.url).href,
     sandboxWorkerUrl:new URL('./runtime/sandbox-worker.js', import.meta.url).href});
   next.onConsent = async () => 'decline';
-  next.trace.addEventListener('event', observe);
   const {network} = await next.loadTop();
+  return {next,network};
+}
+async function connect(prepared) {
+  const config = device ? {} : local ? {routerOverride:location.origin+'/v1', byokKey:'local-only', modelOverride:'qwen3.5-2b-q4_k_m'} :
+    {routerOverride:$('router').value, byokKey:$('key').value.trim(), modelOverride:$('model').value.trim()};
+  const loaded = await (prepared ?? loadNetwork(config));
+  if (loaded.error) throw loaded.error;
+  const {next,network} = loaded;
+  next.trace.addEventListener('event', observe);
   guide = network.getAgentSpec('change_guide');
   if (device) {
     next.top.llm = deviceSession.client(deviceSession.model,next.trace);
@@ -520,10 +526,13 @@ async function send() {
   $('answers').open = false;
   render();
   try {
+    // Only static network definitions are prepared concurrently. The model,
+    // tools and evidence remain disconnected until the record is locked.
+    const prepared = device && !engine ? loadNetwork({}).catch(error=>({error})) : null;
     if (device && !deviceSession && !await prepareDevice()) return;
     progress('Opening the '+current.record.toLowerCase()+'…');
     if (!s.plan) await lock(expected, $('fault').value,current.id);
-    if (!engine) await connect();
+    if (!engine) await connect(prepared);
     if (stage === 'verify' && !s.saveReturned) await save();
     progress(stage === 'edit' ? 'Waiting for the draft reply…' : 'Waiting for the evidence reader…');
     const reply = await askGuide(question);

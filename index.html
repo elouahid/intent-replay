@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-dzNL+YOXfE8s1KbUMsLNjsZs+8KTD/uDLCseUgSDoOE='; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-67TV0hiqXg7zRnJE//19+KhkGsSvqWDhpyspLi/pn/Y='; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Intent Replay · Saved change check</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<link rel="modulepreload" href="page.js?v=3">
+<link rel="modulepreload" href="page.js?v=4">
 </head>
 <body>
 <header class="mast"><div class="container bar">
@@ -170,7 +170,7 @@ function recover() {
 }
 const timer = setTimeout(recover,20000);
 try {
-  const app = await import('./page.js?v=3');
+  const app = await import('./page.js?v=4');
   if (!app.ready) throw Error('Startup incomplete');
   if (!leaving) {
     panel.hidden = true;
