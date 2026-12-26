@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self' https://api.otari.ai https://eu.api.otari.ai https://openrouter.ai https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Intent Replay · Saved change check</title>
 <link rel="icon" href="data:,">
@@ -43,7 +43,20 @@
           </select></label>
         </div>
         <p class="muted" id="condition"></p>
-        <details id="settings" open><summary id="route">Model settings</summary>
+        <div id="modelChoice">
+          <div class="modelPicker" role="group" aria-label="Run the live model">
+            <button id="deviceMode" aria-pressed="true" aria-controls="deviceInfo">On this device · No key</button>
+            <button id="providerMode" aria-pressed="false" aria-controls="settings">Use an API key</button>
+          </div>
+          <div id="deviceInfo">
+            <p class="muted"><strong>SmolLM2 · Live in your browser</strong><br><span id="modelInfo">First run downloads about 102 MB, including weights from Hugging Face. Your request stays on this device.</span> <a href="device-notices.txt" target="_blank" rel="noopener">Model details</a></p>
+            <div id="loading" hidden>
+              <progress id="bytes" aria-label="Model download" max="100"></progress>
+              <button id="cancelLoad">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <details id="settings" open hidden><summary id="route">Model settings</summary>
           <div class="row">
             <label>Router<select id="router">
               <option value="https://api.otari.ai/api/v1">Otari</option>

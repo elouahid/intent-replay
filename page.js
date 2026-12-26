@@ -14,6 +14,7 @@ const conditions = {
 };
 let engine, guide, busy = false, stage = 'edit';
 let viewing = false, recording = null, pending, downloaded = false;
+let device = !local, loader, deviceSession;
 
 function progress(text, error = false) {
   $('progress').dataset.error = error;
@@ -22,11 +23,57 @@ function progress(text, error = false) {
 $('fault').onchange = () => write('condition', conditions[$('fault').value]);
 $('fault').onchange();
 if (local) {
+  $('modelChoice').hidden = true;
   $('settings').open = false;
   $('settings').hidden = true;
   $('message').before(Object.assign(document.createElement('p'), {
     className:'muted', textContent:'Local Qwen3.5 2B · Messages stay on this computer.'
   }));
+}
+function selectDevice(enabled) {
+  if (local || busy || s.plan) return;
+  clearError();
+  device = enabled;
+  $('key').value = '';
+  $('deviceMode').setAttribute('aria-pressed',String(device));
+  $('providerMode').setAttribute('aria-pressed',String(!device));
+  $('deviceInfo').hidden = !device;
+  $('settings').hidden = device;
+  $('settings').open = !device;
+  progress(device ? 'Use fictional labels only. No real order is placed.' :
+    'Choose a provider and enter your own key for this run.');
+}
+$('deviceMode').onclick = () => { if (!device) selectDevice(true); };
+$('providerMode').onclick = () => { if (device) selectDevice(false); };
+$('cancelLoad').onclick = () => loader?.abort();
+async function prepareDevice() {
+  loader = new AbortController();
+  const signal = AbortSignal.any([loader.signal,AbortSignal.timeout(150000)]);
+  $('loading').hidden = false;
+  let previous;
+  function update(label,pct) {
+    const message = pct == null ? label+'…' : label+' · '+pct+'%';
+    if (message === previous || signal.aborted) return;
+    previous = message;
+    if (pct == null) $('bytes').removeAttribute('value');
+    else $('bytes').value = pct;
+    progress(message);
+  }
+  try {
+    update('Opening the on-device model');
+    const module = await import('./device.js');
+    const ready = await module.loadDevice(signal,update);
+    deviceSession = {...ready,client:module.deviceClient};
+    write('modelInfo','Model ready. It chooses a checkout action or stops. Replies are constrained to tool readings. The browser computes the verdict.');
+    return true;
+  } catch {
+    progress(loader.signal.aborted ? 'Download canceled. You can retry or view Recorded runs.' :
+      'Could not load the browser model. Retry in current Chrome, use a provider key or open Recorded runs. No request was sent to a provider.',true);
+    return false;
+  } finally {
+    $('loading').hidden = true;
+    loader = null;
+  }
 }
 let selectedRouter = $('router').value;
 $('router').onchange = () => {
@@ -105,7 +152,7 @@ function render() {
   write('send', busy ? 'Working…' : done ? 'Check complete' : stage === 'restart' ? 'Start a new run above' :
     stage === 'edit' ? (s.plan ? 'Retry draft request' : 'Lock & ask agent') :
     s.saveReturned ? 'Retry verification only' : 'Save & ask agent to verify');
-  for (const id of ['expected','fault','router','model','key']) $(id).disabled = busy || !!s.plan;
+  for (const id of ['expected','fault','router','model','key','deviceMode','providerMode']) $(id).disabled = busy || !!s.plan;
   $('message').disabled = busy || done || stage === 'restart';
   $('jump').hidden = !s.plan || busy;
   renderProof(s);
@@ -185,12 +232,17 @@ function observe({detail:d}) {
   if (d.phase === 'start' && d.kind === 'tool') event('runtime', 'Tool requested', d.tool);
   if (d.phase === 'end' && d.kind === 'model_call') {
     s.calls.push({at:Date.now(), model:d.respModel ?? null, mock:d.mock ?? null,
-      tools:d.toolCalls ?? [], ...(d.httpStatus ? {httpStatus:d.httpStatus} : {}), prompt:d.usage?.prompt_tokens ?? null, generated:d.usage?.completion_tokens ?? null});
-    event('runtime', d.finishReason || 'Request ended', d.respModel ?? null);
+      tools:d.toolCalls ?? [], ...(d.deviceOutput ? {deviceOutput:d.deviceOutput} : {}),
+      ...(d.httpStatus ? {httpStatus:d.httpStatus} : {}), prompt:d.usage?.prompt_tokens ?? null, generated:d.usage?.completion_tokens ?? null});
+    if (d.deviceOutput) {
+      const action = ['apply','check','stop'].includes(d.deviceOutput) ?
+        'Model chose '+d.deviceOutput : 'Model replied';
+      event('runtime',action,d.respModel);
+    } else event('runtime', d.finishReason || 'Request ended', d.respModel ?? null);
   }
 }
 async function connect() {
-  const config = local ? {routerOverride:location.origin+'/v1', byokKey:'local-only', modelOverride:'qwen3.5-2b-q4_k_m'} :
+  const config = device ? {} : local ? {routerOverride:location.origin+'/v1', byokKey:'local-only', modelOverride:'qwen3.5-2b-q4_k_m'} :
     {routerOverride:$('router').value, byokKey:$('key').value.trim(), modelOverride:$('model').value.trim()};
   // A project site can live under /intent-replay/ rather than the host root.
   const next = new Engine({...config, originUrl:new URL('./', import.meta.url).href,
@@ -199,9 +251,14 @@ async function connect() {
   next.trace.addEventListener('event', observe);
   const {network} = await next.loadTop();
   guide = network.getAgentSpec('change_guide');
-  s.route = {endpoint:config.routerOverride, model:config.modelOverride};
+  if (device) {
+    next.top.llm = deviceSession.client(deviceSession.model,next.trace);
+    s.route = deviceSession.route;
+  } else {
+    s.route = {endpoint:config.routerOverride, model:config.modelOverride};
+  }
   engine = next;
-  event('runtime', 'Network loaded', config.modelOverride);
+  event('runtime', 'Network loaded', s.route.model);
 }
 
 // Offer only a subset of the published guide's tools for the current operation.
@@ -259,8 +316,8 @@ $('send').onclick = async () => {
   const question = $('message').value.trim();
   if (!expected || expected === 'Standard delivery')
     return invalid('expected','Choose a label different from Standard delivery.');
-  if (!local && !$('model').value.trim()) return invalid('model','Enter a model ID that supports tools and streaming.');
-  if (!local && !$('key').value.trim()) return invalid('key','Enter your provider key, or choose Recorded runs to explore without a key.');
+  if (!local && !device && !$('model').value.trim()) return invalid('model','Enter a model ID that supports tools and streaming.');
+  if (!local && !device && !$('key').value.trim()) return invalid('key','Enter your provider key, or choose On this device for a live check without a key.');
   if (!question) return invalid('message','Enter a request for the change guide.');
   busy = true;
   downloaded = false;
@@ -268,6 +325,7 @@ $('send').onclick = async () => {
   $('answers').open = false;
   render();
   try {
+    if (device && !deviceSession && !await prepareDevice()) return;
     progress('Opening the checkout…');
     if (!s.plan) await lock(expected, $('fault').value);
     if (!engine) await connect();
@@ -281,7 +339,8 @@ $('send').onclick = async () => {
     } else if (stage === 'edit' && s.edited) {
       stage = 'verify';
       $('settings').open = false;
-      $('message').value = 'Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence.';
+      $('message').value = device ? 'Verify the saved shipping label after reopening.' :
+        'Ask the evidence reader to check the saved label. Explain the comparison in one plain sentence.';
       progress('Draft only. Review the label before saving. No verification has run.');
     } else {
       progress(s.saveReturned ? 'No comparison was recorded. Retry verification without saving again.' :

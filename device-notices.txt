@@ -1,0 +1,18 @@
+Intent Replay | On-device inference
+
+SmolLM2-135M-Instruct by Hugging Face, quantized to GGUF Q4_0 by bartowski.
+https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
+https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c
+Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0
+Weights are fetched from Hugging Face only when you choose on-device inference.
+The model chooses apply, check or stop. The active step restricts which tools can run.
+The model uses a constrained grammar to report facts from those tools. Browser
+observations determine the verdict. The request and the readings stay on this device.
+The first model download requires internet access. The browser can cache the public
+weights and may evict them, including when its private browsing session ends.
+
+Browser engine @wllama/wllama 4.1.0, MIT. See wllama-license.txt.
+https://github.com/ngxson/wllama
+Includes llama.cpp under the MIT License, Copyright (c) 2023-2024 The ggml authors.
+https://github.com/ggml-org/llama.cpp/blob/master/LICENSE
+The permission and warranty terms in wllama-license.txt apply to both MIT components.
